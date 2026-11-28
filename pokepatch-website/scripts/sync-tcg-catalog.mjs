@@ -1,24 +1,26 @@
 #!/usr/bin/env node
 /**
- * Mirror the Pokémon TCG card catalog into public.tcg_cards.
+ * Mirror the Pokémon and Yu-Gi-Oh! card catalogs into public.tcg_cards.
  *
- * English source: https://github.com/PokemonTCG/pokemon-tcg-data (same ids as
- * api.pokemontcg.io). Japanese source: https://tcgcsv.com, a daily mirror of
- * TCGplayer's "Pokemon Japan" catalog (ids are jp-{TCGplayer product id}, so
- * they never collide with English rows).
+ * English Pokémon source: https://github.com/PokemonTCG/pokemon-tcg-data
+ * (same ids as api.pokemontcg.io). Japanese Pokémon and Yu-Gi-Oh! source:
+ * https://tcgcsv.com, a daily mirror of TCGplayer's catalogs (ids are
+ * jp-{TCGplayer product id} and ygo-{TCGplayer product id}, so they never
+ * collide with English Pokémon rows).
  *
  * Downloads each source, flattens to the slim columns admin search needs, and
  * upserts in batches. Idempotent — safe to re-run any time; a failed run
- * leaves the previous catalog in place. A complete Japanese run also removes
- * Japanese rows the source no longer lists.
+ * leaves the previous catalog in place. A complete read of a tcgcsv catalog
+ * also removes that catalog's rows the source no longer lists.
  *
  * Usage:
  *   node --env-file=.env.local.prod scripts/sync-tcg-catalog.mjs
  *   SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SERVICE_ROLE_KEY=... node scripts/sync-tcg-catalog.mjs
  *
  * Env: SUPABASE_URL (or NEXT_PUBLIC_SUPABASE_URL), SUPABASE_SERVICE_ROLE_KEY.
- * Optional: TCG_DATA_ZIP_URL, TCG_JP_SET_IDS (comma-separated Japanese set
- * codes such as SV2a, or tcgcsv group ids), TCG_SKIP_JP=1, TCG_SKIP_EN=1.
+ * Optional: TCG_DATA_ZIP_URL; TCG_JP_SET_IDS / TCG_YGO_SET_IDS (comma-separated
+ * set codes such as SV2a or LOB, or tcgcsv group ids) to ingest a subset;
+ * TCG_SKIP_EN=1, TCG_SKIP_JP=1, TCG_SKIP_YGO=1.
  */
 
 import { createClient } from "@supabase/supabase-js";
@@ -33,9 +35,31 @@ const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const zipUrl =
   process.env.TCG_DATA_ZIP_URL ||
   "https://codeload.github.com/PokemonTCG/pokemon-tcg-data/zip/refs/heads/master";
-/** tcgcsv category 85 is TCGplayer's "Pokemon Japan". */
-const TCGCSV_JP_URL = "https://tcgcsv.com/tcgplayer/85";
-const JP_ID_PREFIX = "jp-";
+const TCGCSV_URL = "https://tcgcsv.com/tcgplayer";
+/**
+ * TCGplayer catalogs read from tcgcsv. categoryId is TCGplayer's; skipEnv and
+ * setsEnv name the env vars that skip a catalog or narrow it to some sets.
+ */
+const TCGCSV_CATALOGS = [
+  {
+    label: "Japanese Pokémon",
+    categoryId: 85,
+    idPrefix: "jp-",
+    game: "pokemon",
+    printRegion: "jp",
+    skipEnv: "TCG_SKIP_JP",
+    setsEnv: "TCG_JP_SET_IDS",
+  },
+  {
+    label: "Yu-Gi-Oh!",
+    categoryId: 2,
+    idPrefix: "ygo-",
+    game: "yugioh",
+    printRegion: "en",
+    skipEnv: "TCG_SKIP_YGO",
+    setsEnv: "TCG_YGO_SET_IDS",
+  },
+];
 /** A set also lists sealed product (boxes, decks); only cards carry these. */
 const SINGLE_CARD_FIELDS = ["Number", "Rarity", "CardType"];
 const SET_FETCH_CONCURRENCY = 4;
@@ -168,6 +192,7 @@ async function readEnglishCatalog(zipBuffer, maps) {
         set_name: String(set.name ?? "").trim(),
         set_name_ja: "",
         set_series: set.series ? String(set.series).trim() : null,
+        game: "pokemon",
         print_region: "en",
         release_date: toIsoDate(set.releaseDate),
         image_small: String(card.images?.small ?? "").trim(),
@@ -180,8 +205,8 @@ async function readEnglishCatalog(zipBuffer, maps) {
   return { rows, setCount: cardFiles.length };
 }
 
-function parseSetIdFilter() {
-  const raw = String(process.env.TCG_JP_SET_IDS ?? "").trim();
+function parseSetIdFilter(envName) {
+  const raw = String(process.env[envName] ?? "").trim();
   if (!raw) return null;
   return new Set(
     raw
@@ -202,12 +227,12 @@ function extendedDataOf(product) {
 }
 
 /** TCGplayer gives some promo sets no code; the group id keeps set_id unique. */
-function japaneseSetId(group) {
+function tcgplayerSetId(group) {
   return String(group.abbreviation ?? "").trim() || `tcgp-${group.groupId}`;
 }
 
 /** Listings repeat the printed number to tell printings apart ("Mew ex - 205/165"). */
-function japaneseCardName(product, printedNumber) {
+function listedCardName(product, printedNumber) {
   const listed = String(product.name ?? "").trim();
   return printedNumber
     ? listed.replace(` - ${printedNumber}`, "").trim()
@@ -219,41 +244,50 @@ function tcgplayerImageUrls(imageUrl) {
   return { small, large: small.replace(/_200w\.jpg$/, "_in_1000x1000.jpg") };
 }
 
-/** Japanese sets from tcgcsv, narrowed to TCG_JP_SET_IDS when that is set. */
-async function listJapaneseSets(filter) {
-  const listing = await fetchJson(`${TCGCSV_JP_URL}/groups`, { timeout: 60_000 });
+/** A catalog's sets from tcgcsv, narrowed to its set filter when one is given. */
+async function listCatalogSets(catalog, filter) {
+  const listing = await fetchJson(`${TCGCSV_URL}/${catalog.categoryId}/groups`, {
+    timeout: 60_000,
+  });
   const groups = listing?.results;
   if (!Array.isArray(groups) || groups.length === 0) {
-    throw new Error("tcgcsv returned no Japanese sets");
+    throw new Error(`tcgcsv returned no ${catalog.label} sets`);
   }
   if (!filter) return groups;
   return groups.filter(
     (group) =>
-      filter.has(japaneseSetId(group).toLowerCase()) ||
+      filter.has(tcgplayerSetId(group).toLowerCase()) ||
       filter.has(String(group.groupId))
   );
 }
 
-async function fetchSetProducts(groupId) {
-  const detail = await fetchJson(`${TCGCSV_JP_URL}/${groupId}/products`);
+async function fetchSetProducts(catalog, groupId) {
+  const detail = await fetchJson(
+    `${TCGCSV_URL}/${catalog.categoryId}/${groupId}/products`
+  );
   if (!Array.isArray(detail?.results)) throw new Error("no product list");
   return detail.results;
 }
 
-function japaneseCardRow(product, printedNumber, set, maps, syncedAt) {
-  const name = japaneseCardName(product, printedNumber);
+function catalogCardRow(catalog, product, printedNumber, set, maps, syncedAt) {
+  const name = listedCardName(product, printedNumber);
   const images = tcgplayerImageUrls(product.imageUrl);
   return {
-    id: `${JP_ID_PREFIX}${product.productId}`,
+    id: `${catalog.idPrefix}${product.productId}`,
     name,
-    // Translate without the trailing variant label ("(Master Ball Pattern)").
-    name_ja: englishCardNameToJapanese(name.replace(/\s*\([^)]*\)$/, ""), maps),
+    // Pokémon only. Translate without the trailing variant label
+    // ("(Master Ball Pattern)").
+    name_ja:
+      catalog.game === "pokemon"
+        ? englishCardNameToJapanese(name.replace(/\s*\([^)]*\)$/, ""), maps)
+        : "",
     number: printedNumber.split("/")[0].trim(),
     set_id: set.id,
     set_name: set.name,
     set_name_ja: "",
     set_series: null,
-    print_region: "jp",
+    game: catalog.game,
+    print_region: catalog.printRegion,
     release_date: set.releaseDate,
     image_small: images.small,
     image_large: images.large,
@@ -261,10 +295,10 @@ function japaneseCardRow(product, printedNumber, set, maps, syncedAt) {
   };
 }
 
-async function readJapaneseCatalog(maps) {
-  const filter = parseSetIdFilter();
-  const groups = await listJapaneseSets(filter);
-  if (filter) console.log(`  TCG_JP_SET_IDS filter: ${groups.length} set(s)`);
+async function readTcgcsvCatalog(catalog, maps) {
+  const filter = parseSetIdFilter(catalog.setsEnv);
+  const groups = await listCatalogSets(catalog, filter);
+  if (filter) console.log(`  ${catalog.setsEnv} filter: ${groups.length} set(s)`);
 
   const syncedAt = new Date().toISOString();
   const rows = [];
@@ -273,16 +307,16 @@ async function readJapaneseCatalog(maps) {
 
   await mapPool(groups, SET_FETCH_CONCURRENCY, async (group) => {
     const set = {
-      id: japaneseSetId(group),
+      id: tcgplayerSetId(group),
       name: String(group.name ?? "").trim(),
       releaseDate: toIsoDate(group.publishedOn),
     };
     let products;
     try {
-      products = await fetchSetProducts(group.groupId);
+      products = await fetchSetProducts(catalog, group.groupId);
     } catch (err) {
       skippedSets += 1;
-      console.warn(`skip JP set ${set.id}: ${err.message}`);
+      console.warn(`skip ${catalog.label} set ${set.id}: ${err.message}`);
       return;
     }
     for (const product of products) {
@@ -294,12 +328,13 @@ async function readJapaneseCatalog(maps) {
         continue;
       }
       rows.push(
-        japaneseCardRow(product, details.Number ?? "", set, maps, syncedAt)
+        catalogCardRow(catalog, product, details.Number ?? "", set, maps, syncedAt)
       );
     }
   });
 
   return {
+    catalog,
     rows,
     setCount: groups.length - skippedSets,
     skippedNoImage,
@@ -310,12 +345,13 @@ async function readJapaneseCatalog(maps) {
   };
 }
 
-/** Delete Japanese rows the latest full read did not write. */
-async function pruneJapaneseRowsBefore(syncedAt) {
+/** Delete a catalog's rows that its latest full read did not write. */
+async function pruneCatalogRowsBefore(catalog, syncedAt) {
   const { count, error } = await supabase
     .from("tcg_cards")
     .delete({ count: "exact" })
-    .eq("print_region", "jp")
+    .eq("game", catalog.game)
+    .eq("print_region", catalog.printRegion)
     .lt("synced_at", syncedAt);
   if (error) throw new Error(`prune failed: ${error.message}`);
   return count ?? 0;
@@ -347,7 +383,6 @@ function newestRelease(rows) {
 }
 
 const skipEn = process.env.TCG_SKIP_EN === "1";
-const skipJp = process.env.TCG_SKIP_JP === "1";
 const started = Date.now();
 
 console.log("loading Pokémon species name map");
@@ -357,7 +392,7 @@ const maps = await loadSpeciesNameMaps((resource) =>
 console.log(`  ${maps.enToJa.size} English → Japanese species names`);
 
 const allRows = [];
-let japanese = null;
+const tcgcsvReads = [];
 
 if (!skipEn) {
   console.log(`downloading English catalog ${zipUrl}`);
@@ -370,13 +405,17 @@ if (!skipEn) {
   allRows.push(...english.rows);
 }
 
-if (!skipJp) {
-  console.log(`fetching Japanese catalog ${TCGCSV_JP_URL}`);
-  japanese = await readJapaneseCatalog(maps);
+for (const catalog of TCGCSV_CATALOGS) {
+  if (process.env[catalog.skipEnv] === "1") continue;
   console.log(
-    `parsed ${japanese.rows.length} Japanese cards across ${japanese.setCount} sets (newest ${newestRelease(japanese.rows) || "?"}; skipped ${japanese.skippedNoImage} without art, ${japanese.skippedSets} missing sets)`
+    `fetching ${catalog.label} catalog ${TCGCSV_URL}/${catalog.categoryId}`
   );
-  allRows.push(...japanese.rows);
+  const read = await readTcgcsvCatalog(catalog, maps);
+  console.log(
+    `parsed ${read.rows.length} ${catalog.label} cards across ${read.setCount} sets (newest ${newestRelease(read.rows) || "?"}; skipped ${read.skippedNoImage} without art, ${read.skippedSets} missing sets)`
+  );
+  allRows.push(...read.rows);
+  tcgcsvReads.push(read);
 }
 
 if (allRows.length === 0) {
@@ -387,9 +426,12 @@ if (allRows.length === 0) {
 console.log(`upserting ${allRows.length} rows into tcg_cards`);
 const written = await upsertAll(allRows);
 
-if (japanese?.complete) {
-  const pruned = await pruneJapaneseRowsBefore(japanese.syncedAt);
-  console.log(`removed ${pruned} Japanese rows the source no longer lists`);
+for (const read of tcgcsvReads) {
+  if (!read.complete) continue;
+  const pruned = await pruneCatalogRowsBefore(read.catalog, read.syncedAt);
+  console.log(
+    `removed ${pruned} ${read.catalog.label} rows the source no longer lists`
+  );
 }
 
 const { count, error: countError } = await supabase

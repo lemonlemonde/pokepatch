@@ -1,9 +1,13 @@
 /**
- * Official card renders. English ids resolve on the Scrydex CDN; Japanese
- * printings (jp-*) use the image URLs stored on the catalog row (TCGplayer).
- * Both CDNs send `access-control-allow-origin: *`, so Studio can fetch into
- * a File and draw onto the export canvas without a proxy.
+ * Official card renders. English Pokémon ids resolve on the Scrydex CDN;
+ * Japanese Pokémon (jp-*) and Yu-Gi-Oh! (ygo-*) printings use the image URLs
+ * stored on the catalog row (TCGplayer). Both CDNs send
+ * `access-control-allow-origin: *`, so Studio can fetch into a File and draw
+ * onto the export canvas without a proxy.
  */
+
+/** Ids whose only images are the URLs stored on the catalog row. */
+const STORED_IMAGE_ID_PREFIXES = ["jp-", "ygo-"];
 
 /** Thumbnail-sized render (~50KB) — search results, list UI. */
 export const TCG_IMAGE_SMALL = "small";
@@ -20,7 +24,9 @@ export function tcgCardImageUrl(card, size = TCG_IMAGE_SMALL) {
     return small;
   }
   const id = String(card?.id ?? "").trim();
-  if (!id || id.startsWith("jp-")) return "";
+  if (!id || STORED_IMAGE_ID_PREFIXES.some((prefix) => id.startsWith(prefix))) {
+    return "";
+  }
   return `https://images.scrydex.com/pokemon/${id}/${size}`;
 }
 

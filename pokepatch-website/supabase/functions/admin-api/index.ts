@@ -13,6 +13,7 @@ import {
 import {
   CATALOG_MAX_PAGE_SIZE,
   fetchPokemonTcgCard,
+  normalizeCardGame,
   normalizePrintRegion,
   normalizeSearchText,
   searchPokemonTcgCatalog,
@@ -3475,6 +3476,7 @@ Deno.serve(async (req) => {
         typeof body.number === "string" ? body.number : ""
       );
       const printRegion = normalizePrintRegion(body.print_region);
+      const game = normalizeCardGame(body.game);
 
       try {
         const result = await searchPokemonTcgCatalog(supabase, cardName, setName, {
@@ -3482,6 +3484,7 @@ Deno.serve(async (req) => {
           pageSize,
           number: cardNumber,
           printRegion,
+          game,
         });
         return jsonResponse(req, {
           ok: true,
