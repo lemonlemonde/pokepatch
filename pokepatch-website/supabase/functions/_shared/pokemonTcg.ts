@@ -2,9 +2,13 @@ import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 /**
  * Card catalog lookups read from public.tcg_cards — a local mirror of English
- * (pokemon-tcg-data) and Japanese (TCGplayer, via tcgcsv) printings, kept fresh by
- * scripts/sync-tcg-catalog.mjs. Nothing here calls those APIs at request time.
+ * Pokémon (pokemon-tcg-data), Japanese Pokémon and Yu-Gi-Oh! (TCGplayer, via
+ * tcgcsv) printings, kept fresh by scripts/sync-tcg-catalog.mjs. Nothing here
+ * calls those APIs at request time.
  */
+
+/** Ids whose only images are the URLs stored on the catalog row. */
+const STORED_IMAGE_ID_PREFIXES = ["jp-", "ygo-"];
 
 /** Matches the search function's clamp; admin UI pages at 100. */
 export const CATALOG_MAX_PAGE_SIZE = 100;
@@ -49,7 +53,9 @@ export function tcgCardImageSmallUrl(
   const fromApi = images?.small?.trim();
   if (fromApi) return fromApi;
   const id = cardId.trim();
-  if (!id || id.startsWith("jp-")) return "";
+  if (!id || STORED_IMAGE_ID_PREFIXES.some((prefix) => id.startsWith(prefix))) {
+    return "";
+  }
   return `https://images.scrydex.com/pokemon/${id}/small`;
 }
 
@@ -96,6 +102,12 @@ export function normalizePrintRegion(value: unknown): "en" | "jp" | "" {
   return "";
 }
 
+/** Requests that name no game (or an unknown one) search Pokémon. */
+export function normalizeCardGame(value: unknown): "pokemon" | "yugioh" {
+  const raw = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return raw === "yugioh" ? "yugioh" : "pokemon";
+}
+
 /** Paginated, ranked search over the mirrored catalog. */
 export async function searchPokemonTcgCatalog(
   supabase: SupabaseClient,
@@ -106,11 +118,13 @@ export async function searchPokemonTcgCatalog(
     pageSize = CATALOG_MAX_PAGE_SIZE,
     number = "",
     printRegion = "",
+    game = "pokemon",
   }: {
     page?: number;
     pageSize?: number;
     number?: string;
     printRegion?: string;
+    game?: string;
   } = {}
 ): Promise<CatalogSearchResult> {
   const safePage = Math.max(1, page);
@@ -119,6 +133,7 @@ export async function searchPokemonTcgCatalog(
   const set = normalizeSearchText(setName);
   const num = normalizeSearchText(number);
   const region = normalizePrintRegion(printRegion);
+  const cardGame = normalizeCardGame(game);
 
   if (!name && !set && !num) {
     return {
@@ -137,6 +152,7 @@ export async function searchPokemonTcgCatalog(
     p_page: safePage,
     p_page_size: safeSize,
     p_print_region: region,
+    p_game: cardGame,
   });
   if (error) throw error;
 
@@ -149,6 +165,7 @@ export async function searchPokemonTcgCatalog(
     page: safePage,
     pageSize: safeSize,
     queryUsed: [
+      `game:${cardGame}`,
       name && `name:${name}`,
       set && `set:${set}`,
       num && `number:${num}`,

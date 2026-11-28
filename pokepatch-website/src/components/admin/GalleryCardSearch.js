@@ -16,29 +16,50 @@ const MIN_NAME_ONLY_LENGTH = 3;
 const CLIENT_SEARCH_TIMEOUT_MS = 40_000;
 /** Debounce for auto-search so typing doesn't fire a request per keystroke. */
 const AUTO_SEARCH_DEBOUNCE_MS = 400;
+const GAME_STORAGE_KEY = "pokepatch.tcgGame";
+const GAMES = [
+  { id: "pokemon", label: "Pokémon" },
+  { id: "yugioh", label: "Yu-Gi-Oh!" },
+];
 const PRINT_REGION_STORAGE_KEY = "pokepatch.tcgPrintRegion";
 const PRINT_REGIONS = [
   { id: "en", label: "English" },
   { id: "jp", label: "Japanese" },
 ];
+const SEARCH_PLACEHOLDERS = {
+  yugioh: {
+    cardName: "e.g. Blue-Eyes White Dragon",
+    setName: "e.g. LOB, Rarity Collection",
+  },
+  jp: { cardName: "e.g. Pikachu, ピカチュウ", setName: "e.g. SV2a, 151" },
+  en: {
+    cardName: "e.g. Pikachu ex, Sylveon-GX",
+    setName: "e.g. Ascended Heroes, Guardians Rising",
+  },
+};
 
-function readStoredPrintRegion() {
-  if (typeof window === "undefined") return "en";
+/** The stored choice for `key`, or the first option when none is stored. */
+function readStoredOption(key, options) {
   try {
-    const raw = window.localStorage.getItem(PRINT_REGION_STORAGE_KEY);
-    if (raw === "jp" || raw === "en") return raw;
+    const raw = window.localStorage.getItem(key);
+    if (options.some((option) => option.id === raw)) return raw;
   } catch {
     // private mode / blocked storage
   }
-  return "en";
+  return options[0].id;
 }
 
-function storePrintRegion(value) {
+function storeOption(key, value) {
   try {
-    window.localStorage.setItem(PRINT_REGION_STORAGE_KEY, value);
+    window.localStorage.setItem(key, value);
   } catch {
     // ignore
   }
+}
+
+/** Only the Pokémon catalog is split by language. */
+function searchPrintRegion(game, printRegion) {
+  return game === "pokemon" ? printRegion : "";
 }
 
 function fieldClassName() {
@@ -103,27 +124,27 @@ function JpBadge() {
   );
 }
 
-function PrintRegionToggle({ value, onChange, disabled = false }) {
+function OptionToggle({ label, options, value, onChange, disabled = false }) {
   return (
     <div
       className="inline-flex shrink-0 rounded-lg border border-ink/15 bg-ink/[0.03] p-0.5"
       role="group"
-      aria-label="Card language"
+      aria-label={label}
     >
-      {PRINT_REGIONS.map((region) => {
-        const active = value === region.id;
+      {options.map((option) => {
+        const active = value === option.id;
         return (
           <button
-            key={region.id}
+            key={option.id}
             type="button"
             aria-pressed={active}
             disabled={disabled}
-            onClick={() => onChange(region.id)}
+            onClick={() => onChange(option.id)}
             className={`rounded-md px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] transition disabled:opacity-50 ${
               active ? "bg-ink text-night" : "text-ink/55 hover:text-ink"
             }`}
           >
-            {region.label}
+            {option.label}
           </button>
         );
       })}
@@ -170,7 +191,8 @@ function CardResultButton({ card, selected, onSelect }) {
 }
 
 /**
- * Search the mirrored TCG catalog (English or Japanese) and pick one card.
+ * Search the mirrored card catalog (Pokémon in English or Japanese, or
+ * Yu-Gi-Oh!) and pick one card.
  *
  * Optional Studio-style mode:
  * - `hideFields` — parent owns card/set inputs; pass `cardName`/`setName` (+ change handlers)
@@ -212,11 +234,13 @@ export default function GalleryCardSearch({
     else setInternalSetName(next);
   }
 
+  const [game, setGame] = useState("pokemon");
   const [printRegion, setPrintRegion] = useState("en");
-  const [regionReady, setRegionReady] = useState(false);
+  const [catalogReady, setCatalogReady] = useState(false);
   const [lastQuery, setLastQuery] = useState({
     cardName: "",
     setName: "",
+    game: "pokemon",
     printRegion: "en",
   });
   const [results, setResults] = useState([]);
@@ -229,16 +253,17 @@ export default function GalleryCardSearch({
   const requestIdRef = useRef(0);
 
   useEffect(() => {
-    setPrintRegion(readStoredPrintRegion());
-    setRegionReady(true);
+    setGame(readStoredOption(GAME_STORAGE_KEY, GAMES));
+    setPrintRegion(readStoredOption(PRINT_REGION_STORAGE_KEY, PRINT_REGIONS));
+    setCatalogReady(true);
   }, []);
 
-  const runSearch = useCallback(async (nameQuery, setQuery, pageNum, append, region) => {
-    if (!canSearch(nameQuery, setQuery)) {
+  const runSearch = useCallback(async (query, pageNum, append) => {
+    if (!canSearch(query.cardName, query.setName)) {
       setResults([]);
       setTotalCount(0);
       setPage(1);
-      setError(searchInputError(nameQuery, setQuery));
+      setError(searchInputError(query.cardName, query.setName));
       return;
     }
 
@@ -265,13 +290,7 @@ export default function GalleryCardSearch({
 
     try {
       const payload = await adminSearchGalleryTcg(
-        {
-          cardName: nameQuery,
-          setName: setQuery,
-          page: pageNum,
-          pageSize: PAGE_SIZE,
-          printRegion: region,
-        },
+        { ...query, page: pageNum, pageSize: PAGE_SIZE },
         { signal: controller.signal }
       );
 
@@ -312,30 +331,52 @@ export default function GalleryCardSearch({
     }
   }, []);
 
-  function submitSearch() {
-    const nameQuery = normalizeSearchInput(cardName);
-    const setQuery = normalizeSearchInput(setName);
-    setLastQuery({ cardName: nameQuery, setName: setQuery, printRegion });
-    runSearch(nameQuery, setQuery, 1, false, printRegion);
+  /** The typed query against a catalog; an empty query when nothing is typed. */
+  function buildQuery(queryGame, queryRegion, { blank = false } = {}) {
+    return {
+      cardName: blank ? "" : normalizeSearchInput(cardName),
+      setName: blank ? "" : normalizeSearchInput(setName),
+      game: queryGame,
+      printRegion: searchPrintRegion(queryGame, queryRegion),
+    };
   }
 
-  function handlePrintRegionChange(next) {
-    if (next !== "en" && next !== "jp") return;
-    if (next === printRegion) return;
-    setPrintRegion(next);
-    storePrintRegion(next);
-    const nameQuery = normalizeSearchInput(cardName);
-    const setQuery = normalizeSearchInput(setName);
-    if (canSearch(nameQuery, setQuery)) {
-      setLastQuery({ cardName: nameQuery, setName: setQuery, printRegion: next });
-      runSearch(nameQuery, setQuery, 1, false, next);
+  function startSearch(query) {
+    setLastQuery(query);
+    runSearch(query, 1, false);
+  }
+
+  function submitSearch() {
+    startSearch(buildQuery(game, printRegion));
+  }
+
+  /** Switching game or language re-runs the typed query against that catalog. */
+  function switchCatalog(nextGame, nextRegion) {
+    const query = buildQuery(nextGame, nextRegion);
+    if (canSearch(query.cardName, query.setName)) {
+      startSearch(query);
       return;
     }
+    abortRef.current?.abort();
     setResults([]);
     setTotalCount(0);
     setPage(1);
     setError("");
-    setLastQuery({ cardName: "", setName: "", printRegion: next });
+    setLastQuery(buildQuery(nextGame, nextRegion, { blank: true }));
+  }
+
+  function handleGameChange(next) {
+    if (next === game) return;
+    setGame(next);
+    storeOption(GAME_STORAGE_KEY, next);
+    switchCatalog(next, printRegion);
+  }
+
+  function handlePrintRegionChange(next) {
+    if (next === printRegion) return;
+    setPrintRegion(next);
+    storeOption(PRINT_REGION_STORAGE_KEY, next);
+    switchCatalog(game, next);
   }
 
   function handleSearchKeyDown(event) {
@@ -351,23 +392,22 @@ export default function GalleryCardSearch({
   // Auto-search when the query becomes valid (Studio: type card + set, results appear).
   useEffect(() => {
     if (!autoSearch) return undefined;
-    if (!regionReady) return undefined;
+    if (!catalogReady) return undefined;
     if (disabled) return undefined;
     if (collapseOnSelect && selectedCard?.id) return undefined;
 
-    const nameQuery = normalizeSearchInput(cardName);
-    const setQuery = normalizeSearchInput(setName);
+    const query = buildQuery(game, printRegion);
 
-    if (!canSearch(nameQuery, setQuery)) {
+    if (!canSearch(query.cardName, query.setName)) {
       // Don't clobber a "No cards found" from a prior valid query while the
       // user is mid-edit below the minimum length — only clear when empty.
-      if (!nameQuery && !setQuery) {
+      if (!query.cardName && !query.setName) {
         const clearId = setTimeout(() => {
           abortRef.current?.abort();
           setResults([]);
           setTotalCount(0);
           setError("");
-          setLastQuery({ cardName: "", setName: "", printRegion });
+          setLastQuery(query);
         }, 0);
         return () => clearTimeout(clearId);
       }
@@ -375,17 +415,18 @@ export default function GalleryCardSearch({
     }
 
     if (
-      nameQuery === lastQuery.cardName &&
-      setQuery === lastQuery.setName &&
-      printRegion === lastQuery.printRegion &&
+      query.cardName === lastQuery.cardName &&
+      query.setName === lastQuery.setName &&
+      query.game === lastQuery.game &&
+      query.printRegion === lastQuery.printRegion &&
       (results.length > 0 || error === "No cards found." || loading)
     ) {
       return undefined;
     }
 
     const timeoutId = setTimeout(() => {
-      setLastQuery({ cardName: nameQuery, setName: setQuery, printRegion });
-      runSearch(nameQuery, setQuery, 1, false, printRegion);
+      setLastQuery(query);
+      runSearch(query, 1, false);
     }, AUTO_SEARCH_DEBOUNCE_MS);
 
     return () => clearTimeout(timeoutId);
@@ -398,15 +439,16 @@ export default function GalleryCardSearch({
     selectedCard?.id,
     cardName,
     setName,
+    game,
     printRegion,
-    regionReady,
+    catalogReady,
     disabled,
     runSearch,
   ]);
 
   const hasMore = results.length < totalCount;
   // collapseOnSelect hides an idle results grid after a pick; a new search
-  // (including switching English/Japanese) should show matches again.
+  // (including switching game or language) should show matches again.
   const showResults =
     !(collapseOnSelect && selectedCard?.id) ||
     results.length > 0 ||
@@ -416,13 +458,15 @@ export default function GalleryCardSearch({
     showResults &&
     Boolean(error || (loading && results.length === 0) || results.length > 0);
   const selectedImageUrl = selectedCard ? tcgCardImageUrl(selectedCard) : "";
+  const placeholders =
+    SEARCH_PLACEHOLDERS[game === "pokemon" ? printRegion : game];
 
   function handleClear() {
     abortRef.current?.abort();
     setResults([]);
     setTotalCount(0);
     setError("");
-    setLastQuery({ cardName: "", setName: "", printRegion });
+    setLastQuery(buildQuery(game, printRegion, { blank: true }));
     onClear?.();
   }
 
@@ -448,13 +492,26 @@ export default function GalleryCardSearch({
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink/45">
-          {hideFields ? "Catalog language" : "Find card"}
+          {hideFields ? "Card catalog" : "Find card"}
         </p>
-        <PrintRegionToggle
-          value={printRegion}
-          onChange={handlePrintRegionChange}
-          disabled={disabled}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <OptionToggle
+            label="Card game"
+            options={GAMES}
+            value={game}
+            onChange={handleGameChange}
+            disabled={disabled}
+          />
+          {game === "pokemon" ? (
+            <OptionToggle
+              label="Card language"
+              options={PRINT_REGIONS}
+              value={printRegion}
+              onChange={handlePrintRegionChange}
+              disabled={disabled}
+            />
+          ) : null}
+        </div>
       </div>
 
       {selectedCard?.id && !hideFields && (
@@ -525,11 +582,7 @@ export default function GalleryCardSearch({
               onChange={(event) => updateCardName(event.target.value)}
               onKeyDown={handleSearchKeyDown}
               className={fieldClassName()}
-              placeholder={
-                printRegion === "jp"
-                  ? "e.g. Pikachu, ピカチュウ"
-                  : "e.g. Pikachu ex, Sylveon-GX"
-              }
+              placeholder={placeholders.cardName}
               autoComplete="off"
             />
           </label>
@@ -544,11 +597,7 @@ export default function GalleryCardSearch({
               onChange={(event) => updateSetName(event.target.value)}
               onKeyDown={handleSearchKeyDown}
               className={fieldClassName()}
-              placeholder={
-                printRegion === "jp"
-                  ? "e.g. SV2a, 151"
-                  : "e.g. Ascended Heroes, Guardians Rising"
-              }
+              placeholder={placeholders.setName}
               autoComplete="off"
             />
           </label>
@@ -584,15 +633,7 @@ export default function GalleryCardSearch({
             <button
               type="button"
               disabled={disabled}
-              onClick={() =>
-                runSearch(
-                  lastQuery.cardName,
-                  lastQuery.setName,
-                  1,
-                  false,
-                  lastQuery.printRegion
-                )
-              }
+              onClick={() => runSearch(lastQuery, 1, false)}
               className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink/55 transition hover:text-ink disabled:opacity-50"
             >
               Retry
@@ -628,15 +669,7 @@ export default function GalleryCardSearch({
             <button
               type="button"
               disabled={disabled || loadingMore || loading}
-              onClick={() =>
-                runSearch(
-                  lastQuery.cardName,
-                  lastQuery.setName,
-                  page + 1,
-                  true,
-                  lastQuery.printRegion
-                )
-              }
+              onClick={() => runSearch(lastQuery, page + 1, true)}
               className="mt-3 rounded-lg border border-ink/15 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.14em] text-ink/70 transition hover:border-ink/35 hover:text-ink disabled:opacity-50"
             >
               {loadingMore ? "Loading…" : "Load more"}

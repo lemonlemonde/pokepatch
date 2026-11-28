@@ -595,7 +595,14 @@ export async function adminClearGalleryThumbnail(itemId) {
 }
 
 export async function adminSearchGalleryTcg(
-  { cardName = "", setName = "", page = 1, pageSize = 100, printRegion = "" } = {},
+  {
+    cardName = "",
+    setName = "",
+    page = 1,
+    pageSize = 100,
+    printRegion = "",
+    game = "pokemon",
+  } = {},
   { signal } = {}
 ) {
   const payload = await adminRequest(
@@ -609,6 +616,7 @@ export async function adminSearchGalleryTcg(
         page,
         page_size: pageSize,
         print_region: printRegion,
+        game,
       },
     },
     { signal }

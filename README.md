@@ -357,9 +357,12 @@ Each submission creates **working** rows (admin can edit) and matching **origina
 
 **`tcg_cards`** (card catalog mirror)
 
-- Local copy of English printings from [PokemonTCG/pokemon-tcg-data](https://github.com/PokemonTCG/pokemon-tcg-data) (same ids as `api.pokemontcg.io`) plus Japanese printings from [tcgcsv](https://tcgcsv.com), a daily mirror of TCGplayer's "Pokemon Japan" catalog (`jp-{TCGplayer product id}` ids, images from `tcgplayer-cdn.tcgplayer.com`; listings without art are skipped). Admin card search and "Use card" read from here; nothing calls those APIs at request time.
-- Admin card search has an English / Japanese toggle and filters to that `print_region`. Pokémon names are stored in English and Japanese, so typing `Pikachu` or `ピカチュウ` works in either catalog. Japanese sets match by set code (`SV2a`) or English set name (`Pokemon Card 151`).
-- Refreshed by `scripts/sync-tcg-catalog.mjs` — CI runs it weekly, after every successful Deploy, and via **Actions → Sync TCG catalog → Run workflow**. Locally: `npm run sync-tcg-catalog` (needs `SUPABASE_SERVICE_ROLE_KEY` in `.env.local.prod`; point `SUPABASE_URL` at `http://127.0.0.1:54321` for the local stack). Optional: `TCG_JP_SET_IDS=SV2a,S12a` to ingest a subset, `TCG_SKIP_JP=1` / `TCG_SKIP_EN=1`. A full Japanese run also deletes Japanese rows the source no longer lists.
+- Local copy of three catalogs, told apart by `game` (`pokemon` / `yugioh`) and `print_region` (`en` / `jp`):
+  - English Pokémon from [PokemonTCG/pokemon-tcg-data](https://github.com/PokemonTCG/pokemon-tcg-data) (same ids as `api.pokemontcg.io`).
+  - Japanese Pokémon and Yu-Gi-Oh! from [tcgcsv](https://tcgcsv.com), a daily mirror of TCGplayer's "Pokemon Japan" and "YuGiOh" catalogs (`jp-{TCGplayer product id}` and `ygo-{TCGplayer product id}` ids, images from `tcgplayer-cdn.tcgplayer.com`; listings without art are skipped).
+- Admin card search and "Use card" read from here; nothing calls those APIs at request time.
+- Admin card search has a Pokémon / Yu-Gi-Oh! toggle and, for Pokémon, an English / Japanese toggle; results are filtered to that `game` and `print_region`. Pokémon names are stored in English and Japanese, so typing `Pikachu` or `ピカチュウ` works in either Pokémon catalog. Japanese Pokémon and Yu-Gi-Oh! sets match by set code (`SV2a`, `LOB`) or set name (`Pokemon Card 151`, `Legend of Blue Eyes White Dragon`).
+- Refreshed by `scripts/sync-tcg-catalog.mjs` — CI runs it weekly, after every successful Deploy, and via **Actions → Sync TCG catalog → Run workflow**. Locally: `npm run sync-tcg-catalog` (needs `SUPABASE_SERVICE_ROLE_KEY` in `.env.local.prod`; point `SUPABASE_URL` at `http://127.0.0.1:54321` for the local stack). Optional: `TCG_JP_SET_IDS=SV2a,S12a` / `TCG_YGO_SET_IDS=LOB,RA05` to ingest a subset, `TCG_SKIP_EN=1` / `TCG_SKIP_JP=1` / `TCG_SKIP_YGO=1`. A full run of a tcgcsv catalog also deletes that catalog's rows the source no longer lists.
 - New sets appear once the upstream dataset adds them; if search misses a just-released set, run the workflow manually.
 
 ### RPCs
@@ -369,7 +372,7 @@ Each submission creates **working** rows (admin can edit) and matching **origina
 | `create_order(p_payload jsonb)` | `anon` | Public form; writes working + original in one transaction |
 | `update_order(...)` | `service_role` only | Admin edits to working tables. Order status/pending_kind changes email the customer (`notify-order-status`); Discord stays INSERT-only |
 | `update_order_kanban(...)` | `service_role` only | Same write as `update_order`, without the status email (kanban Move only) |
-| `search_tcg_cards(p_name, p_set, p_number, p_page, p_page_size, p_print_region)` | `service_role` only | Ranked catalog search (substring, then `pg_trgm` similarity; newest set first). `p_print_region` `en`/`jp` filters to that language; empty searches both |
+| `search_tcg_cards(p_name, p_set, p_number, p_page, p_page_size, p_print_region, p_game)` | `service_role` only | Ranked catalog search (substring, then `pg_trgm` similarity; newest set first). `p_game` `pokemon` (default) / `yugioh` picks the catalog. `p_print_region` `en`/`jp` filters to that language; empty searches both |
 
 RLS: no direct anon SELECT/INSERT/UPDATE on order tables. Public and admin writes go through RPCs or edge functions (`SECURITY DEFINER` / service role).
 
