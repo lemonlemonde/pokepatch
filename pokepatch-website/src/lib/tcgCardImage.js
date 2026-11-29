@@ -30,6 +30,17 @@ export function tcgCardImageUrl(card, size = TCG_IMAGE_SMALL) {
   return `https://images.scrydex.com/pokemon/${id}/${size}`;
 }
 
+/**
+ * Published thumbnail for an order card: the stored catalog image (TCG art or
+ * an admin upload), else the render derived from its TCG id. "" when neither.
+ */
+export function orderCardCatalogImageUrl(card) {
+  const url = String(card?.catalog_image_url ?? "").trim();
+  if (url) return url;
+  const tcgId = String(card?.tcg_card_id ?? "").trim();
+  return tcgId ? tcgCardImageUrl({ id: tcgId }) : "";
+}
+
 function extensionForType(mimeType) {
   if (mimeType === "image/jpeg") return "jpg";
   if (mimeType === "image/webp") return "webp";

@@ -268,6 +268,22 @@ async function clearOrderCardCatalogStorage(
   await supabase.storage.from(GALLERY_BUCKET).remove([path]);
 }
 
+/**
+ * Publishing renames the order card itself, so its quote lines follow.
+ * `order_quote_items.card_name / set_name` are denormalized copies that
+ * receipts and the contract print, so a stale copy would show the old name.
+ */
+async function syncQuoteItemLabelsForCard(
+  supabase: ReturnType<typeof getServiceClient>,
+  card: { id: string; card_name: string; set_name: string | null }
+) {
+  const { error } = await supabase
+    .from("order_quote_items")
+    .update({ card_name: card.card_name, set_name: card.set_name ?? "" })
+    .eq("card_id", card.id);
+  if (error) throw error;
+}
+
 async function handleOrderCardCatalogUpload(
   req: Request,
   form: FormData,
@@ -3596,6 +3612,7 @@ Deno.serve(async (req) => {
           )
           .single();
         if (updateError) throw updateError;
+        await syncQuoteItemLabelsForCard(supabase, updated);
 
         return jsonResponse(req, { ok: true, card: updated, tcg: tcgCard });
       } catch (err) {
@@ -3642,6 +3659,7 @@ Deno.serve(async (req) => {
       if (!updated) {
         return jsonResponse(req, { ok: false, error: "card not found" }, 404);
       }
+      await syncQuoteItemLabelsForCard(supabase, updated);
       return jsonResponse(req, { ok: true, card: updated });
     }
 
