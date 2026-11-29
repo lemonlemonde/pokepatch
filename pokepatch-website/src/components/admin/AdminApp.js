@@ -161,9 +161,31 @@ function orderAmount(order) {
   return orderEarnedTotalFromStored(order);
 }
 
+function orderMarketValue(order) {
+  if (
+    order?.market_value_total != null &&
+    Number.isFinite(Number(order.market_value_total))
+  ) {
+    return Math.round(Number(order.market_value_total) * 100) / 100;
+  }
+  let sum = 0;
+  for (const card of order?.cards ?? []) {
+    if (normalizeCardStatus(card.status) === "canceled") continue;
+    const n = Number(card.market_value_raw_nm);
+    if (Number.isFinite(n)) sum += n;
+  }
+  return Math.round(sum * 100) / 100;
+}
+
 function sumOrderAmounts(orders) {
   return Math.round(
     (orders ?? []).reduce((sum, order) => sum + orderAmount(order), 0) * 100
+  ) / 100;
+}
+
+function sumOrderMarketValues(orders) {
+  return Math.round(
+    (orders ?? []).reduce((sum, order) => sum + orderMarketValue(order), 0) * 100
   ) / 100;
 }
 
@@ -206,6 +228,7 @@ function orderToKanbanSummary(order) {
       ? order.preview_paths.filter(Boolean)
       : [],
     quote_total: orderAmount(order),
+    market_value_total: orderMarketValue(order),
     contract_signed: Boolean(order.contract_signed),
     contract_notified: Boolean(order.contract_notified),
   };
@@ -273,7 +296,11 @@ function ContractSignedIcon({ signed, notified }) {
   );
 }
 
-function OrderRevenueSummary({ completedTotal, pipelineTotal }) {
+function OrderRevenueSummary({
+  completedTotal,
+  pipelineTotal,
+  inventoryTotal,
+}) {
   return (
     <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1 text-sm">
       <p className="tabular-nums text-ink">
@@ -286,6 +313,15 @@ function OrderRevenueSummary({ completedTotal, pipelineTotal }) {
         <span className="font-semibold text-ink/55">Pipeline</span>{" "}
         <span className="font-bold text-ink">
           {formatMoney(pipelineTotal)}
+        </span>
+      </p>
+      <p
+        className="tabular-nums text-ink"
+        title="Near-mint market value of customer cards still in the shop"
+      >
+        <span className="font-semibold text-ink/55">Inventory</span>{" "}
+        <span className="font-bold text-ink">
+          {formatMoney(inventoryTotal)}
         </span>
       </p>
     </div>
@@ -985,16 +1021,21 @@ function KanbanBoard({
   const [completedExpanded, setCompletedExpanded] = useState(false);
 
   const columns = useMemo(() => groupOrdersByStatus(orders), [orders]);
+  const pipelineOrders = useMemo(
+    () => [
+      ...(columns.new ?? []),
+      ...(columns.in_progress ?? []),
+      ...(columns.ready ?? []),
+    ],
+    [columns]
+  );
   const revenue = useMemo(
     () => ({
       completed: sumOrderAmounts(columns.completed),
-      pipeline: sumOrderAmounts([
-        ...(columns.new ?? []),
-        ...(columns.in_progress ?? []),
-        ...(columns.ready ?? []),
-      ]),
+      pipeline: sumOrderAmounts(pipelineOrders),
+      inventory: sumOrderMarketValues(pipelineOrders),
     }),
-    [columns]
+    [columns.completed, pipelineOrders]
   );
   const nextTodoOrder = useMemo(
     () => pickNextTodoOrder(columns.new ?? [], queueRotation),
@@ -1323,6 +1364,7 @@ function KanbanBoard({
         <OrderRevenueSummary
           completedTotal={revenue.completed}
           pipelineTotal={revenue.pipeline}
+          inventoryTotal={revenue.inventory}
         />
         <div className="flex flex-wrap items-center gap-2">
           <button

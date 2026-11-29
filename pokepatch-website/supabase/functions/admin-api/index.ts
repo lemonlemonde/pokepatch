@@ -657,7 +657,19 @@ type ListCardRow = {
   is_priority?: boolean | null;
   queue_speed?: string | null;
   is_psa_ready?: boolean | null;
+  market_value_raw_nm?: number | string | null;
 };
+
+function listOrderMarketValueTotal(cards: ListCardRow[]): number {
+  let sum = 0;
+  for (const card of cards) {
+    const status = String(card.status ?? "").trim().toLowerCase();
+    if (status === "canceled" || status === "cancelled") continue;
+    const n = Number(card.market_value_raw_nm);
+    if (Number.isFinite(n)) sum += n;
+  }
+  return roundMoney(sum);
+}
 
 function queueSpeedRank(row: {
   queue_speed?: unknown;
@@ -684,7 +696,9 @@ async function fetchListCards(
     return await mapInChunks<ListCardRow>(orderIds, (chunk) =>
       supabase
         .from("cards")
-        .select("id, order_id, status, is_priority, queue_speed, is_psa_ready")
+        .select(
+          "id, order_id, status, is_priority, queue_speed, is_psa_ready, market_value_raw_nm"
+        )
         .in("order_id", chunk)
     );
   } catch (err) {
@@ -693,7 +707,10 @@ async function fetchListCards(
     } ${(err as { code?: string })?.code ?? ""}`;
     if (!/is_priority|queue_speed|is_psa_ready|42703/i.test(message)) throw err;
     const rows = await mapInChunks<ListCardRow>(orderIds, (chunk) =>
-      supabase.from("cards").select("id, order_id, status").in("order_id", chunk)
+      supabase
+        .from("cards")
+        .select("id, order_id, status, market_value_raw_nm")
+        .in("order_id", chunk)
     );
     return rows.map((row) => ({
       ...row,
@@ -913,6 +930,7 @@ async function fetchOrderListSummary(supabase: ReturnType<typeof getServiceClien
         orderCards,
         quoteItemsByOrder.get(orderId) ?? []
       ),
+      market_value_total: listOrderMarketValueTotal(orderCards),
       contract_signed: contractFlags?.signed ?? false,
       contract_notified: contractFlags?.notified ?? false,
     };
