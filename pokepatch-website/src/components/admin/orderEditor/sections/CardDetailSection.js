@@ -18,7 +18,14 @@ import {
   serviceAccentPanelClass,
   serviceSelectLabel,
 } from "@/lib/servicePricing";
-import { DAMAGE_TAGS, labeledDamageTags, normalizeDamageTags } from "@/lib/gallery";
+import {
+  CARD_THUMB_ASPECT_CLASS,
+  CARD_THUMB_IMAGE_CLASS,
+  DAMAGE_TAGS,
+  labeledDamageTags,
+  normalizeDamageTags,
+} from "@/lib/gallery";
+import { orderCardCatalogImageUrl } from "@/lib/tcgCardImage";
 import { QueueSpeedMark } from "@/components/QueueSpeedBadge";
 import { PsaReadyMark } from "@/components/PsaReadyBadge";
 import {
@@ -386,6 +393,8 @@ export default function CardDetailSection({
   });
   const cardName = (card.card_name ?? "").trim() || "Untitled";
   const cardSet = (card.set_name ?? "").trim();
+  // Published queue thumbnail (official art or admin upload), once one exists.
+  const catalogThumbUrl = orderCardCatalogImageUrl(card);
   const cardStatus = normalizeCardStatus(card.status);
   const subtotal =
     cardStatus === "canceled" ? 0 : servicesSubtotal + cardHv;
@@ -561,6 +570,15 @@ export default function CardDetailSection({
           <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-ink/10 text-[11px] font-bold tabular-nums text-ink/55">
             {cardIndex + 1}
           </span>
+          {catalogThumbUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={catalogThumbUrl}
+              alt=""
+              loading="lazy"
+              className={`w-9 shrink-0 rounded border border-ink/10 bg-night/20 ${CARD_THUMB_ASPECT_CLASS} ${CARD_THUMB_IMAGE_CLASS}`}
+            />
+          ) : null}
           <span className="min-w-0 flex-1">
             <span className="block truncate">
               <span className="text-sm font-semibold text-ink">{cardName}</span>

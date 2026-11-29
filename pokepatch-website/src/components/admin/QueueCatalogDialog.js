@@ -10,15 +10,7 @@ import {
 import { adminGetOrder, adminSetOrderCardLabels } from "@/lib/adminApi";
 import { CARD_THUMB_ASPECT_CLASS, CARD_THUMB_IMAGE_CLASS } from "@/lib/gallery";
 import { normalizeCardStatus } from "@/lib/orderStatus";
-import { tcgCardImageUrl } from "@/lib/tcgCardImage";
-
-function catalogPreviewUrl(card) {
-  const url = (card?.catalog_image_url ?? "").trim();
-  if (url) return url;
-  const tcgId = (card?.tcg_card_id ?? "").trim();
-  if (tcgId) return tcgCardImageUrl({ id: tcgId });
-  return "";
-}
+import { orderCardCatalogImageUrl, tcgCardImageUrl } from "@/lib/tcgCardImage";
 
 function resolvedCardName(card) {
   return (
@@ -39,7 +31,7 @@ function displaySetName(card) {
 }
 
 function hasCatalogThumb(card) {
-  return Boolean(catalogPreviewUrl(card));
+  return Boolean(orderCardCatalogImageUrl(card));
 }
 
 function catalogFieldsFromPick(picked) {
@@ -56,15 +48,46 @@ function catalogFieldsFromPick(picked) {
   };
 }
 
-function catalogFieldsFromApplied(updated) {
+/** Labels as last stored on the server, to tell which cards still need saving. */
+function savedLabels(serverCard) {
   return {
+    card_name: (serverCard?.card_name ?? "").trim(),
+    set_name: (serverCard?.set_name ?? "").trim(),
+    catalog_card_name: (serverCard?.catalog_card_name ?? "").trim(),
+    catalog_set_name: (serverCard?.catalog_set_name ?? "").trim(),
+  };
+}
+
+/**
+ * Fold the server's card into a dialog row after a thumbnail change. An
+ * official printing replaces the labels; an own upload or a clear keeps
+ * whatever is typed in the fields.
+ */
+function rowAfterApplied(row, updated) {
+  const saved = savedLabels(updated);
+  return {
+    ...row,
     tcg_card_id: updated.tcg_card_id ?? "",
     catalog_image_url: updated.catalog_image_url ?? "",
-    catalog_card_name: updated.catalog_card_name ?? "",
-    catalog_set_name: updated.catalog_set_name ?? "",
-    card_name: updated.card_name ?? "",
-    set_name: updated.set_name ?? "",
+    catalog_card_name: saved.catalog_card_name,
+    catalog_set_name: saved.catalog_set_name,
+    card_name: saved.catalog_card_name || row.card_name,
+    set_name: saved.catalog_set_name || row.set_name,
+    saved,
   };
+}
+
+/** True when the labels shown differ from the order card or its queue labels. */
+function labelsNeedSave(card) {
+  const name = resolvedCardName(card);
+  const set = resolvedSetName(card);
+  const { saved } = card;
+  return (
+    name !== saved.card_name ||
+    set !== saved.set_name ||
+    (Boolean(saved.catalog_card_name) && saved.catalog_card_name !== name) ||
+    (Boolean(saved.catalog_set_name) && saved.catalog_set_name !== set)
+  );
 }
 
 function omitCardError(errors, id) {
@@ -74,18 +97,19 @@ function omitCardError(errors, id) {
   return next;
 }
 
-function missingRequirements(card) {
+function missingRequirements(card, { requireThumb = true } = {}) {
   const missing = [];
   if (!resolvedCardName(card)) missing.push("card name");
   if (!resolvedSetName(card)) missing.push("set");
-  if (!hasCatalogThumb(card)) missing.push("thumbnail");
+  if (requireThumb && !hasCatalogThumb(card)) missing.push("thumbnail");
   return missing;
 }
 
 /**
  * Catalog art + official titles for the public queue.
  * `mode="move"` — before dragging into To do (Continue → move/notify).
- * `mode="publish"` — edit art/titles on an order already in the queue (Done closes).
+ * `mode="publish"` — edit art/titles on an order already in the queue (Done
+ * saves the titles onto the order's cards, then closes).
  */
 export default function QueueCatalogDialog({
   open,
@@ -131,6 +155,7 @@ export default function QueueCatalogDialog({
               catalog_image_url: card.catalog_image_url ?? "",
               catalog_card_name: catalogName,
               catalog_set_name: catalogSet,
+              saved: savedLabels(card),
             };
           });
         setCards(next);
@@ -174,14 +199,13 @@ export default function QueueCatalogDialog({
   }
 
   async function handleContinue() {
-    if (publishOnly) {
-      onContinue();
-      return;
-    }
+    // Publishing an order already in the queue only rewrites the cards whose
+    // labels changed, so an untouched card never blocks Done.
+    const cardsToSave = publishOnly ? cards.filter(labelsNeedSave) : cards;
 
     const nextErrors = {};
-    for (const card of cards) {
-      const missing = missingRequirements(card);
+    for (const card of cardsToSave) {
+      const missing = missingRequirements(card, { requireThumb: !publishOnly });
       if (missing.length > 0) {
         nextErrors[String(card.id)] = `Required: ${missing.join(", ")}.`;
       }
@@ -190,7 +214,16 @@ export default function QueueCatalogDialog({
       setCardErrors(nextErrors);
       const firstId = Object.keys(nextErrors)[0];
       setExpandedId(firstId);
-      setError("Every card needs a name, set, and thumbnail before continuing.");
+      setError(
+        publishOnly
+          ? "A renamed card needs both a name and a set."
+          : "Every card needs a name, set, and thumbnail before continuing."
+      );
+      return;
+    }
+
+    if (cardsToSave.length === 0) {
+      onContinue();
       return;
     }
 
@@ -198,7 +231,7 @@ export default function QueueCatalogDialog({
     setError("");
     try {
       await Promise.all(
-        cards.map((card) =>
+        cardsToSave.map((card) =>
           adminSetOrderCardLabels(
             card.id,
             resolvedCardName(card),
@@ -270,7 +303,7 @@ export default function QueueCatalogDialog({
           {cards.map((card, index) => {
             const id = String(card.id);
             const expanded = expandedId === id;
-            const preview = catalogPreviewUrl(card);
+            const preview = orderCardCatalogImageUrl(card);
             const name = displayCardName(card);
             const set = displaySetName(card);
             const incomplete = missingRequirements(card).length > 0;
@@ -413,18 +446,17 @@ export default function QueueCatalogDialog({
                       }}
                       onApplied={(updated) => {
                         delete revertByIdRef.current[id];
-                        const fields = catalogFieldsFromApplied(updated);
                         setCards((current) =>
                           current.map((entry) =>
                             String(entry.id) === id
-                              ? { ...entry, ...fields }
+                              ? rowAfterApplied(entry, updated)
                               : entry
                           )
                         );
                         setCardErrors((current) => omitCardError(current, id));
                         if (
-                          String(fields.tcg_card_id).trim() ||
-                          String(fields.catalog_image_url).trim()
+                          String(updated.tcg_card_id ?? "").trim() ||
+                          String(updated.catalog_image_url ?? "").trim()
                         ) {
                           setExpandedId(null);
                         }
@@ -457,11 +489,13 @@ export default function QueueCatalogDialog({
           {publishOnly ? (
             <button
               type="button"
-              onClick={onContinue}
-              disabled={saving}
+              onClick={() => {
+                void handleContinue();
+              }}
+              disabled={saving || loading}
               className="rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-night transition hover:brightness-110 disabled:opacity-50"
             >
-              Done
+              {saving ? "Saving…" : "Done"}
             </button>
           ) : (
             <>
