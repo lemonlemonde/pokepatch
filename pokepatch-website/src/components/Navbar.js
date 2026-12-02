@@ -9,6 +9,12 @@ import { isCustomerAuthEnabled } from "@/lib/customerAuth";
 import { isAdminAllowedEmail } from "@/lib/adminAccess";
 import logo from "../app/pokepatch_icon.png";
 import { REVEAL_EASE } from "@/components/ExpandReveal";
+import {
+  INSTAGRAM_HANDLE,
+  INSTAGRAM_LABEL,
+  InstagramIcon,
+  InstagramLink,
+} from "@/components/SocialLinks";
 
 const BASE_LINKS = [
   { href: "/", label: "Home" },
@@ -115,29 +121,43 @@ export default function Navbar() {
             <span className="truncate">PokePatch</span>
           </Link>
 
-          <ul className="hidden items-center gap-1 sm:flex sm:gap-2">
-            {links.map(({ href, label }) => (
-              <li key={href}>
-                <Link
-                  href={href}
-                  aria-current={isActive(href) ? "page" : undefined}
-                  className={linkClassName(href)}
-                >
-                  {label}
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <div className="flex items-center gap-1 sm:gap-2">
+            <ul className="hidden items-center gap-1 sm:flex sm:gap-2">
+              {links.map(({ href, label }) => (
+                <li key={href}>
+                  <Link
+                    href={href}
+                    aria-current={isActive(href) ? "page" : undefined}
+                    className={linkClassName(href)}
+                  >
+                    {label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
 
-          <button
-            type="button"
-            onClick={() => setMenuOpen((open) => !open)}
-            aria-expanded={menuOpen}
-            aria-label={menuOpen ? "Close menu" : "Open menu"}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-ink/60 transition hover:bg-ink/5 hover:text-ink sm:hidden"
-          >
-            <MenuIcon open={menuOpen} />
-          </button>
+            <InstagramLink
+              title={INSTAGRAM_HANDLE}
+              aria-label={`DM us on Instagram, ${INSTAGRAM_HANDLE}`}
+              className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-ink/25 px-3.5 font-mono text-[11px] uppercase tracking-[0.18em] text-ink transition hover:border-ink/50 hover:bg-ink/5 sm:ml-1 sm:h-9 sm:w-9 sm:justify-center sm:px-0 lg:w-auto lg:px-3.5"
+            >
+              <InstagramIcon className="h-4 w-4 shrink-0" />
+              {/* Icon-only where the row is tight: tiny phones, and sm–lg next to the link list. */}
+              <span className="max-[359px]:hidden sm:hidden lg:inline">
+                DM us
+              </span>
+            </InstagramLink>
+
+            <button
+              type="button"
+              onClick={() => setMenuOpen((open) => !open)}
+              aria-expanded={menuOpen}
+              aria-label={menuOpen ? "Close menu" : "Open menu"}
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-ink/60 transition hover:bg-ink/5 hover:text-ink sm:hidden"
+            >
+              <MenuIcon open={menuOpen} />
+            </button>
+          </div>
         </div>
 
         <div
@@ -165,6 +185,16 @@ export default function Navbar() {
                   </Link>
                 </li>
               ))}
+              <li>
+                <InstagramLink
+                  tabIndex={menuOpen ? undefined : -1}
+                  onClick={() => setMenuOpen(false)}
+                  className="inline-flex items-center gap-1.5 px-3 py-3 font-mono text-[11px] uppercase tracking-[0.18em] text-ink/45 transition hover:text-ink sm:px-3 sm:py-1.5"
+                >
+                  <InstagramIcon className="h-3.5 w-3.5" />
+                  {INSTAGRAM_LABEL}
+                </InstagramLink>
+              </li>
             </ul>
           </div>
         </div>

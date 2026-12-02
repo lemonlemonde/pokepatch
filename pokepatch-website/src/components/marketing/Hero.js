@@ -1,6 +1,12 @@
 import Image from "next/image";
 import Button from "@/components/Button";
 import ScrollReveal from "@/components/marketing/ScrollReveal";
+import {
+  INSTAGRAM_HANDLE,
+  INSTAGRAM_TEXT_CLASS,
+  InstagramButton,
+  InstagramLink,
+} from "@/components/SocialLinks";
 import logo from "@/app/pokepatch_icon.png";
 
 const STATS = [
@@ -89,7 +95,17 @@ export default function Hero() {
               >
                 View Gallery
               </Button>
+              <InstagramButton className="w-full min-h-12 text-center font-mono text-xs uppercase tracking-[0.18em] sm:w-auto">
+                DM us<span className="sm:hidden"> on Instagram</span>
+              </InstagramButton>
             </div>
+            <p className="mt-4 text-center text-sm text-ink/55 sm:text-left">
+              Questions first? Message{" "}
+              <InstagramLink className={INSTAGRAM_TEXT_CLASS}>
+                {INSTAGRAM_HANDLE}
+              </InstagramLink>{" "}
+              on Instagram.
+            </p>
           </ScrollReveal>
 
           <ScrollReveal>

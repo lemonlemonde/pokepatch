@@ -6,6 +6,11 @@ import Link from "next/link";
 import Button from "@/components/Button";
 import SectionHeading from "@/components/SectionHeading";
 import SignupForm from "@/components/SignupForm";
+import {
+  INSTAGRAM_HANDLE,
+  INSTAGRAM_TEXT_CLASS,
+  InstagramLink,
+} from "@/components/SocialLinks";
 import { useAuth } from "@/contexts/AuthContext";
 import { isCustomerAuthEnabled } from "@/lib/customerAuth";
 import { isSupabaseConfigured } from "@/lib/supabaseClient";
@@ -86,6 +91,13 @@ function ThankYouContent() {
           quote using the contact methods you listed, usually within 1 day —
           make sure those are correct, because we don&apos;t message through the
           website.
+        </p>
+        <p className="text-sm text-ink/60">
+          Questions in the meantime? DM{" "}
+          <InstagramLink className={INSTAGRAM_TEXT_CLASS}>
+            {INSTAGRAM_HANDLE}
+          </InstagramLink>{" "}
+          on Instagram.
         </p>
 
         {showGuestAccountPrompt && pendingProfile && (
