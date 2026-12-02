@@ -1,10 +1,6 @@
-import { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getServiceClient } from "../_shared/adminSession.ts";
-import {
-  buildStoredMessageBody,
-  sendResendEmail,
-  type ChangelogPayload,
-} from "../_shared/resend.ts";
+import { sendCustomerEmail } from "../_shared/customerMessages.ts";
+import type { ChangelogPayload } from "../_shared/resend.ts";
 
 const CANCEL_SUBJECT = "Your quote request was canceled";
 const CONTACT_INSTAGRAM = "@pokepatch.cards";
@@ -13,12 +9,7 @@ type CanceledOrder = {
   id: string;
   display_id: number | string;
   customer_email: string;
-  user_id: string | null;
 };
-
-function isValidEmail(email: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-}
 
 function buildCancelBody(): string {
   return (
@@ -48,75 +39,16 @@ function parseCanceledOrders(data: unknown): CanceledOrder[] {
 }
 
 async function sendCancelNotification(
-  supabase: SupabaseClient,
   order: CanceledOrder
 ): Promise<{ ok: boolean; error?: string }> {
-  const email = String(order.customer_email ?? "").trim().toLowerCase();
-  if (!email || !isValidEmail(email)) {
-    return { ok: false, error: "no valid customer_email" };
-  }
-
-  const { data: existing, error: existingError } = await supabase
-    .from("customer_messages")
-    .select("id")
-    .eq("order_id", order.id)
-    .eq("subject", CANCEL_SUBJECT)
-    .in("email_status", ["pending", "sent"])
-    .limit(1);
-  if (existingError) {
-    return { ok: false, error: existingError.message };
-  }
-  if ((existing?.length ?? 0) > 0) {
-    return { ok: true };
-  }
-
-  const messageBody = buildCancelBody();
-  const storedBody = buildStoredMessageBody(messageBody, order.display_id);
-  const batchId = crypto.randomUUID();
-
-  const { data: inserted, error: insertError } = await supabase
-    .from("customer_messages")
-    .insert({
-      order_id: order.id,
-      recipient_email: email,
-      user_id: order.user_id,
-      subject: CANCEL_SUBJECT,
-      body: storedBody,
-      changelog: cancelChangelog,
-      email_status: "pending",
-      batch_id: batchId,
-    })
-    .select("id")
-    .single();
-
-  if (insertError) {
-    return { ok: false, error: insertError.message };
-  }
-
-  const sendResult = await sendResendEmail({
-    to: email,
-    subject: CANCEL_SUBJECT,
-    body: messageBody,
+  const result = await sendCustomerEmail({
     orderDisplayId: order.display_id,
+    to: String(order.customer_email ?? ""),
+    subject: CANCEL_SUBJECT,
+    body: buildCancelBody(),
     changelog: cancelChangelog,
   });
-
-  const emailStatus = sendResult.ok ? "sent" : "failed";
-  const emailError = sendResult.ok ? null : sendResult.error;
-
-  const { error: updateError } = await supabase
-    .from("customer_messages")
-    .update({ email_status: emailStatus, email_error: emailError })
-    .eq("id", inserted.id as string);
-
-  if (updateError) {
-    return { ok: false, error: updateError.message };
-  }
-  if (!sendResult.ok) {
-    return { ok: false, error: sendResult.error };
-  }
-
-  return { ok: true };
+  return result.ok ? { ok: true } : { ok: false, error: result.error };
 }
 
 Deno.serve(async (req) => {
@@ -134,7 +66,7 @@ Deno.serve(async (req) => {
     let failed = 0;
 
     for (const order of canceled) {
-      const result = await sendCancelNotification(supabase, order);
+      const result = await sendCancelNotification(order);
       if (result.ok) {
         notified += 1;
       } else {

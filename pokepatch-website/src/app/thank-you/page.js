@@ -87,8 +87,10 @@ function ThankYouContent() {
         )}
         <p className="text-ink/80">
           We&apos;ve received your restoration request and will review your cards
-          shortly. A confirmation email is on its way — we&apos;ll reach out to you
-          soon with a quote, usually within 1 day.
+          shortly. A confirmation email is on its way. We&apos;ll reach out with a
+          quote using the contact methods you listed, usually within 1 day —
+          make sure those are correct, because we don&apos;t message through the
+          website.
         </p>
         <p className="text-sm text-ink/60">
           Questions in the meantime? DM{" "}

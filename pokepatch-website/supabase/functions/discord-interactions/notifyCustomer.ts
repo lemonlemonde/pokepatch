@@ -1,12 +1,11 @@
 /**
  * Wrap-up message actions: "Save & notify" (email the customer the stored
- * quote, same `customer_messages` + Resend path as the admin editor).
+ * quote via Resend, same path as the admin editor).
  *
  * custom_ids:
  * - `notify:<orderId>` button → modal `notify:<orderId>:<channelId>:<messageId>`
  */
 
-import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getServiceClient } from "../_shared/adminSession.ts";
 import { isValidEmail, sendCustomerEmail } from "../_shared/customerMessages.ts";
 import {
@@ -136,22 +135,18 @@ export async function handleNotifyButton(interaction: Interaction): Promise<Resp
   );
 }
 
-/** Email the stored quote receipt and log it like the admin editor does. */
+/** Email the stored quote receipt. */
 export function sendQuoteNotification(params: {
-  supabase: SupabaseClient;
   context: OrderContext;
   subject: string;
   message: string;
 }): ReturnType<typeof sendCustomerEmail> {
-  const { supabase, context, subject, message } = params;
+  const { context, subject, message } = params;
   const changelog = buildQuoteChangelog(context);
   const hasChangelog = hasChangelogContent(changelog);
   return sendCustomerEmail({
-    supabase,
-    orderId: context.order.id,
     orderDisplayId: context.order.display_id,
     to: String(context.order.customer_email ?? ""),
-    userId: context.order.user_id ?? null,
     subject,
     body: message,
     changelog: hasChangelog ? changelog : null,
@@ -182,7 +177,7 @@ async function processNotifyModal(interaction: Interaction): Promise<void> {
       return;
     }
 
-    const result = await sendQuoteNotification({ supabase, context, subject, message });
+    const result = await sendQuoteNotification({ context, subject, message });
     if (!result.ok) {
       await editOriginal(applicationId, token, `❌ Email not sent: ${result.error}`);
       return;
@@ -194,12 +189,21 @@ async function processNotifyModal(interaction: Interaction): Promise<void> {
       refreshed = await editChannelMessage(
         parsed.channelId,
         parsed.messageId,
-        buildWrapupMessage({ context: fresh, interactive: true })
+        buildWrapupMessage({
+          context: {
+            ...fresh,
+            lastNotification: {
+              subject,
+              sent_at: new Date().toISOString(),
+              recipient_email: result.email,
+            },
+          },
+          interactive: true,
+        })
       );
     }
     const out = [
       `📨 Emailed **${result.email}** — “${subject}”`,
-      "-# Logged in the order's message history (admin → Messages).",
     ];
     if (!refreshed) out.push("-# Couldn't update the wrap-up message automatically.");
     await editOriginal(applicationId, token, out.join("\n"));

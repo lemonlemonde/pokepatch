@@ -9,7 +9,7 @@ token after login.
 | Function | Path | Role |
 |----------|------|------|
 | `admin-auth` | `/functions/v1/admin-auth` | Login, logout, validate session |
-| `admin-api` | `/functions/v1/admin-api` | List/get/save/delete orders, set status, upload card photos, gallery CMS, broadcast messages |
+| `admin-api` | `/functions/v1/admin-api` | List/get/save/delete orders, set status, upload card photos, gallery CMS, customer email notify |
 
 Both are deployed with `--no-verify-jwt` (same pattern as `notify`). Requests still send the Supabase anon `apikey` header; admin actions also send `X-Admin-Token`.
 
@@ -18,7 +18,7 @@ Both are deployed with `--no-verify-jwt` (same pattern as `notify`). Requests st
 | Secret | Purpose |
 |--------|---------|
 | `ADMIN_ALLOWED_EMAILS` | Comma-separated emails allowed to mint an admin session via customer JWT |
-| `RESEND_API_KEY` | Resend API key for admin broadcast emails (`messages_send`) |
+| `RESEND_API_KEY` | Resend API key for admin notify emails (`messages_send`) |
 | `RESEND_FROM_EMAIL` | Verified From address, e.g. `PokePatch <noreply@pokepatch.cards>` |
 | `RESEND_LOGO_URL` | Optional override for the email header logo (default `https://pokepatch.cards/email/pokepatch-icon.png`) |
 
@@ -44,9 +44,6 @@ deploying admin functions (they do on production):
 - `gallery_pairs` before/after media rows
 - Public `gallery` storage bucket + read policy
 - `set_name` and `damage_tags` on `gallery_items`
-
-**Customer messages**
-- `customer_messages` table + order-linked RLS / related RPCs (shown on My Orders)
 
 Future schema changes use CLI-managed migrations from `pokepatch-website/` (`migration new` → test locally → merge to `main`). CI runs `db push` + function deploy. Do not hand-name files or apply remote DDL without `migration fetch --linked` — see the root [README → Schema changes (CLI-managed)](../../../../README.md#schema-changes-cli-managed).
 
@@ -131,10 +128,7 @@ JSON POST (requires `X-Admin-Token`):
 | `gallery_pair_delete` | `pair_id` |
 | `gallery_pair_reorder` | `item_id`, `ordered_ids` |
 | `gallery_pair_clear_side` | `pair_id`, `side` (`before` \| `after`) |
-| `messages_list_unread` | optional `limit` — orders with unread customer messages (`admin_read_at` is null) |
-| `messages_mark_admin_read` | `order_id` — mark that order’s customer messages as read by admin |
-| `messages_history` | optional `email`, optional `order_id`, `limit` (includes `order_display_id`) |
-| `messages_send` | `subject`, `body`, `order_ids[]` (required; typically one order from the editor) |
+| `messages_send` | `subject`, `body`, `order_ids[]` — email the customer (Save & notify / contract notify) |
 
 Multipart POST (requires `X-Admin-Token`):
 

@@ -17,7 +17,6 @@ import {
   formatMoney,
   adminLedgerTotal,
 } from "@/lib/servicePricing";
-import OrderNoteOnlyDialog from "@/components/admin/OrderNoteOnlyDialog";
 import OrderSaveChangesDialog from "@/components/admin/OrderSaveChangesDialog";
 import { buildCardThumbById } from "@/lib/orderChangelog";
 import {
@@ -28,7 +27,6 @@ import {
   CustomerPanel,
   OrderPanel,
 } from "@/components/admin/orderEditor/OrderEditorSidebar";
-import AdminOrderMessagesPanel from "@/components/admin/orderEditor/AdminOrderMessagesPanel";
 import ContractPanel from "@/components/admin/orderEditor/ContractPanel";
 import CardDetailSection from "@/components/admin/orderEditor/sections/CardDetailSection";
 import QuoteSection, {
@@ -50,13 +48,10 @@ function OrderEditorContent({
   backLabel,
   onError,
   externalError,
-  onSendMessage,
-  noteOnlySending,
   variant = "order",
 }) {
   const isPortfolio = variant === "my-cards";
   const searchParams = useSearchParams();
-  const [noteOnlyOpen, setNoteOnlyOpen] = useState(false);
   // undefined = follow the URL / default; null = all collapsed.
   const [manualExpandId, setManualExpandId] = useState(undefined);
 
@@ -253,16 +248,6 @@ function OrderEditorContent({
                 ) : null}
               </div>
             ) : null}
-            {!isPortfolio ? (
-              <button
-                type="button"
-                onClick={() => setNoteOnlyOpen(true)}
-                disabled={!draft.customer_email?.trim() || noteOnlySending}
-                className="rounded-lg border border-ink/15 px-3 py-2 text-sm font-semibold text-ink/80 transition hover:border-ink/30 hover:text-ink disabled:opacity-40"
-              >
-                Message
-              </button>
-            ) : null}
             {dirty ? (
               <button
                 type="button"
@@ -369,72 +354,51 @@ function OrderEditorContent({
             <CustomerPanel />
             <OrderPanel />
             <ContractPanel orderId={orderId} displayId={displayId} />
-            <AdminOrderMessagesPanel orderId={orderId} />
           </aside>
         ) : null}
       </div>
 
       {!isPortfolio ? (
-        <>
-          <OrderSaveChangesDialog
-            open={savePromptOpen}
-            variant="save"
-            displayId={displayId}
-            customerEmail={draft.customer_email}
-            thumbByCardId={buildCardThumbById(draft.cards ?? [])}
-            beforePayload={beforePayload}
-            afterPayload={afterPayload}
-            saving={saving}
-            willSplit={willSplit}
-            onCancel={() => {
-              if (!saving) setSavePromptOpen(false);
-            }}
-            onConfirm={async (opts) => {
-              const result = await performSave(opts);
-              if (result.ok && result.notifyError) {
-                onError?.(result.notifyError);
-              }
-              if (result.ok && result.split?.split) {
-                const extras = Array.isArray(result.split.new_orders)
-                  ? result.split.new_orders
-                  : [];
-                const ids = extras
-                  .map((row) => row?.display_id)
-                  .filter((id) => id != null);
-                const fallback = result.split.new_display_id;
-                const label =
-                  ids.length > 1
-                    ? `orders #${ids.join(" and #")}`
-                    : ids.length === 1
-                      ? `order #${ids[0]}`
-                      : fallback != null
-                        ? `order #${fallback}`
-                        : "a new order";
-                window.alert(
-                  `Order updated. Mixed queue speeds were split into ${label}.`
-                );
-              }
-            }}
-          />
-
-          <OrderNoteOnlyDialog
-            open={noteOnlyOpen}
-            displayId={displayId}
-            customerEmail={draft.customer_email}
-            sending={noteOnlySending}
-            onCancel={() => {
-              if (!noteOnlySending) setNoteOnlyOpen(false);
-            }}
-            onSend={async (payload) => {
-              try {
-                await onSendMessage?.(payload);
-                setNoteOnlyOpen(false);
-              } catch {
-                // Error surfaced via onError in parent.
-              }
-            }}
-          />
-        </>
+        <OrderSaveChangesDialog
+          open={savePromptOpen}
+          variant="save"
+          displayId={displayId}
+          customerEmail={draft.customer_email}
+          thumbByCardId={buildCardThumbById(draft.cards ?? [])}
+          beforePayload={beforePayload}
+          afterPayload={afterPayload}
+          saving={saving}
+          willSplit={willSplit}
+          onCancel={() => {
+            if (!saving) setSavePromptOpen(false);
+          }}
+          onConfirm={async (opts) => {
+            const result = await performSave(opts);
+            if (result.ok && result.notifyError) {
+              onError?.(result.notifyError);
+            }
+            if (result.ok && result.split?.split) {
+              const extras = Array.isArray(result.split.new_orders)
+                ? result.split.new_orders
+                : [];
+              const ids = extras
+                .map((row) => row?.display_id)
+                .filter((id) => id != null);
+              const fallback = result.split.new_display_id;
+              const label =
+                ids.length > 1
+                  ? `orders #${ids.join(" and #")}`
+                  : ids.length === 1
+                    ? `order #${ids[0]}`
+                    : fallback != null
+                      ? `order #${fallback}`
+                      : "a new order";
+              window.alert(
+                `Order updated. Mixed queue speeds were split into ${label}.`
+              );
+            }
+          }}
+        />
       ) : null}
     </div>
   );
@@ -456,8 +420,6 @@ export default function OrderEditorShell(props) {
         backLabel={props.backLabel ?? "Back"}
         onError={props.onError}
         externalError={props.externalError}
-        onSendMessage={props.onSendMessage}
-        noteOnlySending={props.noteOnlySending ?? false}
         variant={props.variant ?? "order"}
       />
     </OrderEditorProvider>

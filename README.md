@@ -207,14 +207,14 @@ Optional accounts so customers can track quotes and restorations. Guests can sti
 | `/thank-you` | Confirmation + optional signup |
 | `/login` | Login / signup / forgot password |
 | `/my-orders` | Linked order list |
-| `/my-orders/detail?id=…` | Detail, messages, pending edits |
+| `/my-orders/detail?id=…` | Detail, pending edits |
 | `/account` | Profile + password |
 
 Feature flag: `NEXT_PUBLIC_CUSTOMER_AUTH_ENABLED=true` → `src/lib/customerAuth.js` (`isCustomerAuthEnabled`).
 
 **Auth email (Resend SMTP):** Supabase’s built-in mailer is rate-limited. For production: verify a domain in Resend, set Authentication → Email → SMTP (`smtp.resend.com`, port `465`, user `resend`, API key as password), keep **Confirm email** on (`/verify-email`), allowlist Site URL + redirects, and use `supabase/templates/confirmation.html` + `recovery.html`. Signup `emailRedirectTo` → `/my-orders` on the current origin.
 
-Admin → customer messages go through `admin-api` + Resend into `customer_messages` (shown on My Orders detail). Needs `RESEND_API_KEY` / `RESEND_FROM_EMAIL` edge secrets and `ADMIN_ALLOWED_EMAILS`.
+Admin quote/status emails go through `admin-api` + Resend to the email on the quote. There is no in-site messaging — customers are contacted only through the methods they listed. Needs `RESEND_API_KEY` / `RESEND_FROM_EMAIL` edge secrets and `ADMIN_ALLOWED_EMAILS`.
 
 Troubleshooting: missing confirm emails → Resend SMTP + domain; orders not linking → signup email must match quote contact (case-insensitive); missing photos → `card-photos` bucket policies.
 
@@ -480,7 +480,7 @@ Operational setup: [`pokepatch-website/supabase/functions/notify/README.md`](pok
 | `orders` UPDATE of `status` / `pending_kind` | — | "Your order is now …" (`notify-order-status`; not per-card). Kanban Move only is silent. |
 | `quote_requests` INSERT (legacy) | `New Quote Request #N` | — |
 
-**Quoting from Discord:** each order gets a thread off its header message. Inside, the **Add quote** button on each card message opens a modal (service checklist at list price, market value for the high-value fee, note to customer); submitting writes through `update_order` and re-renders the card message. The last message in the thread is the **wrap-up**: every contact method the customer provided, a quote overview + total, the copy-and-paste outreach message, and **Save & notify** (emails the quote summary via the same `customer_messages` + Resend path as the admin editor). Handled by [`discord-interactions`](pokepatch-website/supabase/functions/discord-interactions/README.md) (quotes Discord app). Before/after photo uploads stay on a separate app → [`discord-photos`](pokepatch-website/supabase/functions/discord-photos/README.md). Instagram carousel PNG generation is a third app → [`discord-clamperl`](pokepatch-website/supabase/functions/discord-clamperl/README.md) (`/clamperl`).
+**Quoting from Discord:** each order gets a thread off its header message. Inside, the **Add quote** button on each card message opens a modal (service checklist at list price, market value for the high-value fee, note to customer); submitting writes through `update_order` and re-renders the card message. The last message in the thread is the **wrap-up**: every contact method the customer provided, a quote overview + total, the copy-and-paste outreach message, and **Save & notify** (emails the quote summary via Resend, same path as the admin editor). Handled by [`discord-interactions`](pokepatch-website/supabase/functions/discord-interactions/README.md) (quotes Discord app). Before/after photo uploads stay on a separate app → [`discord-photos`](pokepatch-website/supabase/functions/discord-photos/README.md). Instagram carousel PNG generation is a third app → [`discord-clamperl`](pokepatch-website/supabase/functions/discord-clamperl/README.md) (`/clamperl`).
 
 **Important:** `notify` (Discord + quote confirmation) is **INSERT-only**. Do not point an `orders` UPDATE webhook at `notify`. Customer emails when the **order** status changes go through [`notify-order-status`](pokepatch-website/supabase/functions/notify-order-status/) (`AFTER UPDATE OF status, pending_kind`), except kanban **Move only**. Per-card status flips do not email.
 

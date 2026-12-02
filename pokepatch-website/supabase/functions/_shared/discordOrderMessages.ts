@@ -321,33 +321,6 @@ export async function loadContacts(
   return (data ?? []) as ContactRow[];
 }
 
-/** Most recent admin email for the order (ignores the automatic confirmation). */
-export async function loadLastNotification(
-  supabase: SupabaseClient,
-  orderId: string
-): Promise<LastNotification | null> {
-  const { data, error } = await supabase
-    .from("customer_messages")
-    .select("subject, sent_at, recipient_email, sender")
-    .eq("order_id", orderId)
-    .eq("email_status", "sent")
-    .neq("subject", QUOTE_CONFIRMATION_SUBJECT)
-    .order("sent_at", { ascending: false })
-    .limit(5);
-  if (error) {
-    // The wrap-up still renders without this line.
-    console.error("loadLastNotification", error);
-    return null;
-  }
-  const row = (data ?? []).find((entry) => entry.sender !== "customer");
-  if (!row) return null;
-  return {
-    subject: String(row.subject ?? ""),
-    sent_at: String(row.sent_at ?? ""),
-    recipient_email: String(row.recipient_email ?? ""),
-  };
-}
-
 export type OrderContext = {
   order: OrderRow;
   cards: CardRow[];
@@ -360,15 +333,14 @@ export async function loadOrderContext(
   supabase: SupabaseClient,
   orderId: string
 ): Promise<OrderContext | null> {
-  const [order, cards, quoteItems, contacts, lastNotification] = await Promise.all([
+  const [order, cards, quoteItems, contacts] = await Promise.all([
     loadOrder(supabase, orderId),
     loadOrderCards(supabase, orderId),
     loadOrderQuoteItems(supabase, orderId),
     loadContacts(supabase, orderId),
-    loadLastNotification(supabase, orderId),
   ]);
   if (!order) return null;
-  return { order, cards, quoteItems, contacts, lastNotification };
+  return { order, cards, quoteItems, contacts, lastNotification: null };
 }
 
 export type CardContext = OrderContext & {

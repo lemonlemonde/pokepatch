@@ -154,11 +154,8 @@ async function handleOrdersInsert(record: Record<string, unknown>) {
   });
 
   await sendQuoteConfirmationEmail({
-    supabase,
-    orderUuid,
     displayId,
     customerEmail: String(record.customer_email ?? "").trim(),
-    userId: (record.user_id as string | null) ?? null,
     customerName,
   });
 }
@@ -238,7 +235,9 @@ function buildQuoteConfirmationBody(customerName: string): string {
   return (
     `${greeting}Thanks for submitting your restoration quote request to PokePatch! ` +
     `We've received your form successfully and will review your cards shortly.\n\n` +
-    `We'll reach out to you soon with a quote, usually within 1 day.\n\n` +
+    `We'll reach out soon with a quote, usually within 1 day, using the contact ` +
+    `methods you listed. Please make sure those are correct — we don't message ` +
+    `through the website.\n\n` +
     `Track your order online — create a free account or log in with this email ` +
     `to see updates and photos:\n` +
     `${MY_ORDERS_TRACK_URL}\n\n` +
@@ -247,18 +246,12 @@ function buildQuoteConfirmationBody(customerName: string): string {
 }
 
 async function sendQuoteConfirmationEmail({
-  supabase,
-  orderUuid,
   displayId,
   customerEmail,
-  userId,
   customerName,
 }: {
-  supabase: SupabaseClient;
-  orderUuid: string;
   displayId: number | string;
   customerEmail: string;
-  userId: string | null;
   customerName: string;
 }): Promise<void> {
   const email = customerEmail.trim().toLowerCase();
@@ -267,28 +260,9 @@ async function sendQuoteConfirmationEmail({
     return;
   }
 
-  const { data: existing, error: existingError } = await supabase
-    .from("customer_messages")
-    .select("id")
-    .eq("order_id", orderUuid)
-    .eq("subject", QUOTE_CONFIRMATION_SUBJECT)
-    .in("email_status", ["pending", "sent"])
-    .limit(1);
-  if (existingError) {
-    console.error("quote confirmation: idempotency check failed", existingError);
-    return;
-  }
-  if ((existing?.length ?? 0) > 0) {
-    console.log("quote confirmation: already sent for order", orderUuid);
-    return;
-  }
-
   const result = await sendCustomerEmail({
-    supabase,
-    orderId: orderUuid,
     orderDisplayId: displayId,
     to: email,
-    userId,
     subject: QUOTE_CONFIRMATION_SUBJECT,
     body: buildQuoteConfirmationBody(customerName),
   });

@@ -80,17 +80,6 @@ function formatOrderLine(orderDisplayId: number | string | null | undefined): st
   return `Regarding Order #${orderDisplayId}`;
 }
 
-/** Plain-text body stored in-app / history (order line + message, no email chrome). */
-export function buildStoredMessageBody(
-  body: string,
-  orderDisplayId?: number | string | null
-): string {
-  const regarding = formatOrderLine(orderDisplayId);
-  const trimmed = body.trim();
-  if (!regarding) return trimmed;
-  return `${regarding}\n\n${trimmed}`;
-}
-
 function splitArrowDiff(text: string): {
   prefix: string;
   from: string;

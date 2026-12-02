@@ -10,11 +10,11 @@ export const LEGACY_CONTACT_TYPES = [
 ];
 
 export const OTHER_CONTACTS_COPY =
-  "Add at least one (phone or Instagram).";
+  "Add at least one (phone or Instagram). We only contact you through the methods on this quote — not through the website — so make sure they are correct.";
 
 export const CONTACT_FIELD_HINTS = {
-  phone: "We'll text or call this number.",
-  instagram: "We'll DM this account.",
+  phone: "We'll text or call this number. Double-check it is correct.",
+  instagram: "We'll DM this account. Double-check it is correct.",
 };
 
 export function contactTypeLabel(type) {
@@ -72,6 +72,6 @@ export function preferredContactReachSentence({
     ""
   ).trim();
   return value
-    ? `We'll reach you by ${label} at ${value}.`
-    : `We'll reach you by ${label}.`;
+    ? `We'll only contact you by ${label} at ${value}. Make sure this is correct.`
+    : `We'll only contact you by ${label}. Make sure this is correct.`;
 }

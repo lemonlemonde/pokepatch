@@ -49,7 +49,7 @@ Last message in each order thread:
 - **Last notified**
 - **Save & notify** · **Refresh** · **Open in admin**
 
-**Save & notify** emails the quote summary via Resend + `customer_messages` (same path as admin). Needs `RESEND_API_KEY` / `RESEND_FROM_EMAIL`.
+**Save & notify** emails the quote summary via Resend (same path as admin). Needs `RESEND_API_KEY` / `RESEND_FROM_EMAIL`.
 
 ---
 

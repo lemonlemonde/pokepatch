@@ -36,7 +36,6 @@ import OrderEditorShell from "@/components/admin/orderEditor/OrderEditorShell";
 import { buildCardThumbById } from "@/lib/orderChangelog";
 import StudioTool from "@/components/StudioTool";
 import OrdersAllSection from "@/components/admin/OrdersAllSection";
-import AdminTasksBoard from "@/components/admin/tasks/AdminTasksBoard";
 import AdminMyCardsPage from "@/components/admin/AdminMyCardsPage";
 import {
   AccountStatusBadge,
@@ -95,12 +94,6 @@ const ADMIN_TABS = [
     title: "My cards",
   },
   {
-    id: "tasks",
-    label: "Tasks",
-    path: "/admin/tasks/",
-    title: "Tasks",
-  },
-  {
     id: "gallery",
     label: "Gallery",
     path: "/admin/gallery/",
@@ -127,8 +120,6 @@ const ORDERS_EDIT_META = {
 function tabFromPathname(pathname) {
   const path = pathname?.replace(/\/$/, "") ?? "";
   if (path.endsWith("/admin/orders/all")) return "orders-all";
-  // Legacy Messages URL → Tasks board.
-  if (path.endsWith("/admin/messages")) return "tasks";
   const match = ADMIN_TABS.find((entry) =>
     path.startsWith(entry.path.replace(/\/$/, ""))
   );
@@ -1520,7 +1511,6 @@ export default function AdminApp() {
   const [movePrompt, setMovePrompt] = useState(null);
   const [moveSaving, setMoveSaving] = useState(false);
   const [queueCatalogPrompt, setQueueCatalogPrompt] = useState(null);
-  const [noteOnlySending, setNoteOnlySending] = useState(false);
   const [createOrderOpen, setCreateOrderOpen] = useState(false);
   const [creatingOrder, setCreatingOrder] = useState(false);
   const [queueRotation, setQueueRotation] = useState(() =>
@@ -1703,11 +1693,11 @@ export default function AdminApp() {
     if (!searchEditId) setEditorDismissed(false);
   }, [searchEditId]);
 
-  // Keep old /admin/messages/ bookmarks working after the Tasks rename.
+  // Keep old /admin/messages/ and /admin/tasks/ bookmarks on the orders board.
   useEffect(() => {
     const path = pathname?.replace(/\/$/, "") ?? "";
-    if (path.endsWith("/admin/messages")) {
-      router.replace("/admin/tasks/");
+    if (path.endsWith("/admin/messages") || path.endsWith("/admin/tasks")) {
+      router.replace("/admin/orders/");
     }
   }, [pathname, router]);
 
@@ -2271,14 +2261,6 @@ export default function AdminApp() {
         })}
       </div>
 
-      {tab === "tasks" && (
-        <AdminTasksBoard
-          onOpenOrder={(orderId) => {
-            if (!orderId) return;
-            openOrder(orderId);
-          }}
-        />
-      )}
       {tab === "my-cards" && (
         <AdminMyCardsPage onDirtyChange={setEditorDirty} />
       )}
@@ -2334,31 +2316,6 @@ export default function AdminApp() {
                     onDirtyChange={setEditorDirty}
                     onError={setEditorError}
                     externalError={editorError}
-                    noteOnlySending={noteOnlySending}
-                    onSendMessage={async ({ subject, body }) => {
-                      setNoteOnlySending(true);
-                      setEditorError("");
-                      try {
-                        const result = await adminSendMessages({
-                          order_ids: [selectedOrderId],
-                          subject,
-                          body,
-                        });
-                        if ((result.failed ?? 0) > 0) {
-                          const firstError = Array.isArray(result.results)
-                            ? result.results.find(
-                                (row) => row.email_status === "failed"
-                              )?.email_error
-                            : null;
-                          throw new Error(firstError || "Message failed to send.");
-                        }
-                      } catch (err) {
-                        setEditorError(err.message || "Message failed to send.");
-                        throw err;
-                      } finally {
-                        setNoteOnlySending(false);
-                      }
-                    }}
                   />
               )}
             </div>

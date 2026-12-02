@@ -6,7 +6,6 @@ import {
 import { getServiceClient, requireSession } from "../_shared/adminSession.ts";
 import {
   sendResendEmail,
-  buildStoredMessageBody,
   hasChangelogContent,
   type ChangelogPayload,
 } from "../_shared/resend.ts";
@@ -3725,187 +3724,6 @@ Deno.serve(async (req) => {
       return jsonResponse(req, { ok: true, card: updated });
     }
 
-    if (action === "messages_list_unread") {
-      const rawLimit = Number(body.limit ?? 100);
-      const limit = Number.isFinite(rawLimit)
-        ? Math.min(Math.max(Math.floor(rawLimit), 1), 500)
-        : 100;
-
-      const { data: unreadRows, error: unreadError } = await supabase
-        .from("customer_messages")
-        .select("id, order_id, subject, body, sent_at")
-        .eq("sender", "customer")
-        .is("admin_read_at", null)
-        .not("order_id", "is", null)
-        .order("sent_at", { ascending: false })
-        .limit(2000);
-      if (unreadError) throw unreadError;
-
-      const byOrder = new Map<
-        string,
-        {
-          unread_count: number;
-          latest_sent_at: string | null;
-          latest_subject: string;
-          latest_body: string;
-        }
-      >();
-      for (const row of unreadRows ?? []) {
-        const orderId = row.order_id as string;
-        if (!orderId) continue;
-        const existing = byOrder.get(orderId);
-        if (!existing) {
-          byOrder.set(orderId, {
-            unread_count: 1,
-            latest_sent_at: (row.sent_at as string) ?? null,
-            latest_subject: String(row.subject ?? ""),
-            latest_body: String(row.body ?? ""),
-          });
-        } else {
-          existing.unread_count += 1;
-        }
-      }
-
-      const orderIds = [...byOrder.keys()];
-      if (orderIds.length === 0) {
-        return jsonResponse(req, { ok: true, orders: [], total: 0 });
-      }
-
-      const { data: orders, error: ordersError } = await supabase
-        .from("orders")
-        .select(
-          "id, display_id, status, pending_kind, customer_name, customer_email, created_at"
-        )
-        .in("id", orderIds);
-      if (ordersError) throw ordersError;
-
-      const enriched = (orders ?? [])
-        .map((order) => {
-          const meta = byOrder.get(order.id as string);
-          if (!meta) return null;
-          return {
-            ...order,
-            unread_count: meta.unread_count,
-            latest_sent_at: meta.latest_sent_at,
-            latest_subject: meta.latest_subject,
-            latest_body: meta.latest_body,
-          };
-        })
-        .filter((order): order is NonNullable<typeof order> => order != null)
-        .sort((a, b) => {
-          const aTime = a.latest_sent_at
-            ? new Date(a.latest_sent_at).getTime()
-            : 0;
-          const bTime = b.latest_sent_at
-            ? new Date(b.latest_sent_at).getTime()
-            : 0;
-          return bTime - aTime;
-        });
-
-      const total = enriched.length;
-      return jsonResponse(req, {
-        ok: true,
-        orders: enriched.slice(0, limit),
-        total,
-      });
-    }
-
-    if (action === "messages_mark_admin_read") {
-      const orderId =
-        typeof body.order_id === "string" ? body.order_id.trim() : "";
-      if (!orderId) {
-        return jsonResponse(req, { ok: false, error: "order_id required" }, 400);
-      }
-
-      const { data, error } = await supabase
-        .from("customer_messages")
-        .update({ admin_read_at: new Date().toISOString() })
-        .eq("order_id", orderId)
-        .eq("sender", "customer")
-        .is("admin_read_at", null)
-        .select("id");
-      if (error) throw error;
-
-      return jsonResponse(req, {
-        ok: true,
-        marked: (data ?? []).length,
-      });
-    }
-
-    if (action === "messages_history") {
-      const emailFilter = normalizeEmail(body.email);
-      const orderIdFilter =
-        typeof body.order_id === "string" ? body.order_id.trim() : "";
-      const rawLimit = Number(body.limit ?? 100);
-      const limit = Number.isFinite(rawLimit)
-        ? Math.min(Math.max(Math.floor(rawLimit), 1), 500)
-        : 100;
-
-      const messageColumnsWithSender =
-        "id, recipient_email, user_id, order_id, subject, body, changelog, sent_at, email_status, email_error, read_at, admin_read_at, batch_id, sender, orders(display_id)";
-      const messageColumnsLegacy =
-        "id, recipient_email, user_id, order_id, subject, body, changelog, sent_at, email_status, email_error, read_at, batch_id, orders(display_id)";
-
-      async function runMessagesQuery(columns: string) {
-        let query = supabase
-          .from("customer_messages")
-          .select(columns)
-          .order("sent_at", { ascending: false })
-          .limit(limit);
-
-        if (emailFilter) {
-          query = query.eq("recipient_email", emailFilter);
-        }
-        if (orderIdFilter) {
-          query = query.eq("order_id", orderIdFilter);
-        }
-
-        return query;
-      }
-
-      let { data, error } = await runMessagesQuery(messageColumnsWithSender);
-      if (
-        error &&
-        (/admin_read_at/i.test(error.message || "") ||
-          /admin_read_at/i.test(error.details || "") ||
-          error.code === "PGRST204")
-      ) {
-        const withoutAdminRead =
-          "id, recipient_email, user_id, order_id, subject, body, changelog, sent_at, email_status, email_error, read_at, batch_id, sender, orders(display_id)";
-        ({ data, error } = await runMessagesQuery(withoutAdminRead));
-      }
-      if (
-        error &&
-        (/sender/i.test(error.message || "") ||
-          /sender/i.test(error.details || "") ||
-          error.code === "42703")
-      ) {
-        ({ data, error } = await runMessagesQuery(messageColumnsLegacy));
-      }
-      if (error) throw error;
-
-      const messages = (data ?? []).map((row) => {
-        const orderRel = row.orders as
-          | { display_id?: number | string }
-          | { display_id?: number | string }[]
-          | null
-          | undefined;
-        const displayId = Array.isArray(orderRel)
-          ? orderRel[0]?.display_id ?? null
-          : orderRel?.display_id ?? null;
-        const { orders: _orders, ...rest } = row as Record<string, unknown>;
-        return {
-          ...rest,
-          sender: (rest as { sender?: string }).sender === "customer"
-            ? "customer"
-            : "admin",
-          order_display_id: displayId,
-        };
-      });
-
-      return jsonResponse(req, { ok: true, messages });
-    }
-
     if (action === "messages_send") {
       const subject =
         typeof body.subject === "string" ? body.subject.trim() : "";
@@ -3960,13 +3778,9 @@ Deno.serve(async (req) => {
         }
       }
 
-      const authUsers = await listAllAuthUsers(supabase);
-      const batchId = crypto.randomUUID();
       const results: {
         order_id: string;
         email: string;
-        user_id: string | null;
-        message_id: string | null;
         email_status: string;
         email_error: string | null;
       }[] = [];
@@ -3978,88 +3792,25 @@ Deno.serve(async (req) => {
           results.push({
             order_id: orderId,
             email: email || "",
-            user_id: null,
-            message_id: null,
             email_status: "failed",
             email_error: "order has no valid customer_email",
           });
           continue;
         }
 
-        const orderDisplayId = orderRow.display_id as number | string;
-        const userId =
-          (orderRow.user_id as string | null) ??
-          (await resolveUserIdByEmail(supabase, email, authUsers));
-        const storedBody = buildStoredMessageBody(messageBody, orderDisplayId);
-
-        // sender defaults to 'admin' once the customer_update_my_order migration
-        // is applied; omit the column so pre-migration deploys keep working.
-        const { data: inserted, error: insertError } = await supabase
-          .from("customer_messages")
-          .insert({
-            order_id: orderId,
-            recipient_email: email,
-            user_id: userId,
-            subject,
-            body: storedBody,
-            changelog: hasChangelog ? changelog : null,
-            email_status: "pending",
-            batch_id: batchId,
-          })
-          .select("id")
-          .single();
-
-        if (insertError) {
-          results.push({
-            order_id: orderId,
-            email,
-            user_id: userId,
-            message_id: null,
-            email_status: "failed",
-            email_error: insertError.message,
-          });
-          continue;
-        }
-
-        const messageId = inserted.id as string;
         const sendResult = await sendResendEmail({
           to: email,
           subject,
           body: messageBody,
-          orderDisplayId,
+          orderDisplayId: orderRow.display_id as number | string,
           changelog: hasChangelog ? changelog : null,
         });
-
-        const emailStatus = sendResult.ok ? "sent" : "failed";
-        const emailError = sendResult.ok ? null : sendResult.error;
-
-        const { error: updateError } = await supabase
-          .from("customer_messages")
-          .update({
-            email_status: emailStatus,
-            email_error: emailError,
-          })
-          .eq("id", messageId);
-        if (updateError) {
-          results.push({
-            order_id: orderId,
-            email,
-            user_id: userId,
-            message_id: messageId,
-            email_status: "failed",
-            email_error: updateError.message,
-          });
-          continue;
-        }
-
 
         results.push({
           order_id: orderId,
           email,
-          user_id: userId,
-          message_id: messageId,
-          email_status: emailStatus,
-          email_error: emailError,
+          email_status: sendResult.ok ? "sent" : "failed",
+          email_error: sendResult.ok ? null : sendResult.error,
         });
       }
 
@@ -4068,7 +3819,6 @@ Deno.serve(async (req) => {
 
       return jsonResponse(req, {
         ok: true,
-        batch_id: batchId,
         sent,
         failed,
         results,

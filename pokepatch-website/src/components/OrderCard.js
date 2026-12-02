@@ -56,7 +56,7 @@ function latestActivityAt(order) {
 
 /**
  * Compact My Orders list row — detail/edit lives on /my-orders/[orderId].
- * Status is the only word chip; priority is a yellow star badge; unread is a count badge.
+ * Status is the only word chip; priority is a yellow star badge.
  */
 export default function OrderCard({ order }) {
   const [previewUrl, setPreviewUrl] = useState(null);
@@ -90,17 +90,8 @@ export default function OrderCard({ order }) {
     isPriority,
     queueSpeed: order.queue_speed,
   });
-  const unreadCount = Math.max(
-    0,
-    Number(order.unread_message_count) ||
-      (order.has_unread_messages ? 1 : 0)
-  );
-  const hasUnreadMessages = unreadCount > 0;
-  const lastUpdatedAt = hasUnreadMessages
-    ? order.latest_unread_message_at ?? order.latest_message_at
-    : order.latest_message_at ?? latestActivityAt(order);
+  const lastUpdatedAt = latestActivityAt(order);
   const activityChipLabel = formatUpdateTime(lastUpdatedAt) || "View order";
-  const unreadBadgeLabel = unreadCount > 99 ? "99+" : String(unreadCount);
   const metaParts = [
     formatDate(order.created_at),
     cardCountText,
@@ -114,18 +105,6 @@ export default function OrderCard({ order }) {
 
   return (
     <div className="marketing-panel relative flex items-center gap-3 p-3 transition hover:border-ink/25 sm:p-4">
-      {hasUnreadMessages ? (
-        <span
-          className="absolute -right-1.5 -top-1.5 z-10 inline-flex min-w-5 items-center justify-center rounded-full bg-peach px-1 text-[10px] font-bold leading-5 text-night shadow-sm"
-          aria-label={
-            unreadCount === 1
-              ? "1 unread message"
-              : `${unreadBadgeLabel} unread messages`
-          }
-        >
-          {unreadBadgeLabel}
-        </span>
-      ) : null}
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <QueueSpeedBadge
@@ -134,9 +113,7 @@ export default function OrderCard({ order }) {
           />
           <Link
             href={detailHref}
-            className={`tracking-tight text-ink hover:underline ${
-              hasUnreadMessages ? "font-semibold" : "font-medium"
-            }`}
+            className="font-medium tracking-tight text-ink hover:underline"
           >
             Order #{order.display_id}
           </Link>

@@ -960,7 +960,9 @@ export default function QuoteForm() {
           <p className="mb-2 text-sm text-ink/70">
             {user
               ? "We'll send your quote and updates to your account email."
-              : "We'll send your quote and updates to this email."}
+              : "We'll send your quote and updates to this email."}{" "}
+            Double-check it — we only contact you through the methods on this
+            quote, not through the website.
           </p>
           <input
             id="customer_email"

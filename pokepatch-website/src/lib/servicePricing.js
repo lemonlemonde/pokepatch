@@ -1262,7 +1262,7 @@ export function receiptPsaReadyFeeRows(receipt) {
 }
 
 /**
- * Snapshot of the admin QuoteReceipt for emails / message history.
+ * Snapshot of the admin QuoteReceipt for emails.
  * Same grouping and totals as the admin order page receipt.
  */
 export function buildQuoteReceiptPayload({

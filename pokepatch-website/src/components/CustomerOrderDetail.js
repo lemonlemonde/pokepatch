@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import CustomerOrderEditor from "@/components/CustomerOrderEditor";
 import CustomerOrderContract from "@/components/CustomerOrderContract";
-import CustomerOrderMessages from "@/components/CustomerOrderMessages";
 import QueueSpeedBadge from "@/components/QueueSpeedBadge";
 import { paidQueueChromeClass } from "@/lib/queueSpeed";
 import MediaLightbox from "@/components/MediaLightbox";
@@ -448,8 +447,6 @@ export default function CustomerOrderDetail({ order, onOrderChange }) {
         </div>
       </div>
 
-      <CustomerOrderMessages orderId={order.id} />
-
       <CustomerOrderContract orderId={order.id} />
 
       {order.general_notes ? (
@@ -500,11 +497,17 @@ export default function CustomerOrderDetail({ order, onOrderChange }) {
                   : "—"}
               </p>
               <p className="mt-1 text-xs text-ink/55">
-                We&apos;ll reach out this way.
+                We only contact you through the methods on this quote — not
+                through the website. Make sure this information is correct.
               </p>
-              {(order.contacts ?? []).length > 0 ? (
+              {order.customer_email || (order.contacts ?? []).length > 0 ? (
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {order.contacts.map((contact) => {
+                  {order.customer_email ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-night/40 px-2 py-0.5 text-xs text-ink/70">
+                      Email · {order.customer_email}
+                    </span>
+                  ) : null}
+                  {(order.contacts ?? []).map((contact) => {
                     const preferred = isPreferredContact(
                       order.preferred_contact_type,
                       contact.contact_type
