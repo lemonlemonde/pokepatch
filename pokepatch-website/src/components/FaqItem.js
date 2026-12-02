@@ -43,7 +43,7 @@ function FaqAnswer({ items, answer }) {
   );
 }
 
-export default function FaqItem({ id, question, answer, items }) {
+export default function FaqItem({ id, question, answer, items, link }) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -85,6 +85,19 @@ export default function FaqItem({ id, question, answer, items }) {
         innerClassName="max-w-2xl pb-6 text-sm leading-relaxed text-ink/60"
       >
         <FaqAnswer items={items} answer={answer} />
+        {link?.href ? (
+          <p className="mt-3">
+            <a
+              href={link.href}
+              {...(link.href.startsWith("http")
+                ? { target: "_blank", rel: "noopener noreferrer" }
+                : {})}
+              className="text-ink/90 underline decoration-ink/30 underline-offset-4 transition hover:text-ink hover:decoration-ink/60"
+            >
+              {link.label ?? link.href}
+            </a>
+          </p>
+        ) : null}
       </ExpandPanel>
     </div>
   );

@@ -1,5 +1,11 @@
 import SectionHeading from "@/components/SectionHeading";
 import QuoteForm from "@/components/QuoteForm";
+import {
+  INSTAGRAM_HANDLE,
+  INSTAGRAM_TEXT_CLASS,
+  InstagramIcon,
+  InstagramLink,
+} from "@/components/SocialLinks";
 
 export const metadata = {
   title: "Get Free Quote",
@@ -17,6 +23,17 @@ export default function QuotePage() {
       >
         Get a free quote
       </SectionHeading>
+
+      <p className="-mt-4 mb-8 flex items-start gap-2 text-sm leading-relaxed text-ink/55 sm:-mt-5 sm:mb-10 md:-mt-7 md:mb-12">
+        <InstagramIcon className="mt-1 h-3.5 w-3.5 shrink-0 text-ink/70" />
+        <span>
+          Rather ask a question first? DM{" "}
+          <InstagramLink className={INSTAGRAM_TEXT_CLASS}>
+            {INSTAGRAM_HANDLE}
+          </InstagramLink>{" "}
+          on Instagram.
+        </span>
+      </p>
 
       <QuoteForm />
     </div>

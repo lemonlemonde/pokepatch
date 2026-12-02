@@ -6,6 +6,11 @@ import Link from "next/link";
 import Button from "@/components/Button";
 import SectionHeading from "@/components/SectionHeading";
 import SignupForm from "@/components/SignupForm";
+import {
+  INSTAGRAM_HANDLE,
+  INSTAGRAM_TEXT_CLASS,
+  InstagramLink,
+} from "@/components/SocialLinks";
 import { useAuth } from "@/contexts/AuthContext";
 import { isCustomerAuthEnabled } from "@/lib/customerAuth";
 import { isSupabaseConfigured } from "@/lib/supabaseClient";
@@ -84,6 +89,13 @@ function ThankYouContent() {
           We&apos;ve received your restoration request and will review your cards
           shortly. A confirmation email is on its way — we&apos;ll reach out to you
           soon with a quote, usually within 1 day.
+        </p>
+        <p className="text-sm text-ink/60">
+          Questions in the meantime? DM{" "}
+          <InstagramLink className={INSTAGRAM_TEXT_CLASS}>
+            {INSTAGRAM_HANDLE}
+          </InstagramLink>{" "}
+          on Instagram.
         </p>
 
         {showGuestAccountPrompt && pendingProfile && (

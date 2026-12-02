@@ -1,4 +1,12 @@
-function InstagramIcon({ className }) {
+import Button from "@/components/Button";
+
+export const INSTAGRAM_HREF = "https://www.instagram.com/pokepatch.cards/";
+export const INSTAGRAM_HANDLE = "@pokepatch.cards";
+export const INSTAGRAM_LABEL = "Instagram";
+export const INSTAGRAM_TEXT_CLASS =
+  "text-ink/90 underline decoration-ink/30 underline-offset-4 transition hover:text-ink hover:decoration-ink/60";
+
+export function InstagramIcon({ className }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -11,49 +19,56 @@ function InstagramIcon({ className }) {
   );
 }
 
-const links = [
-  {
-    label: "Instagram",
-    value: "@pokepatch.cards",
-    href: "https://www.instagram.com/pokepatch.cards/",
-    Icon: InstagramIcon,
-  },
-];
+export function InstagramLink({ className = "", children, ...props }) {
+  return (
+    <a
+      href={INSTAGRAM_HREF}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={className}
+      {...props}
+    >
+      {children}
+    </a>
+  );
+}
 
-const iconClassName = "h-3.5 w-3.5 shrink-0 text-ink/80";
+/** Pill CTA that opens the Instagram profile — icon + label in the shared Button style. */
+export function InstagramButton({
+  variant = "secondary",
+  className = "",
+  children = "DM us on Instagram",
+  ...props
+}) {
+  return (
+    <Button
+      href={INSTAGRAM_HREF}
+      target="_blank"
+      rel="noopener noreferrer"
+      variant={variant}
+      className={className}
+      {...props}
+    >
+      <span className="inline-flex items-center justify-center gap-2">
+        <InstagramIcon className="h-4 w-4 shrink-0" />
+        <span>{children}</span>
+      </span>
+    </Button>
+  );
+}
 
 export default function SocialLinks({ className = "" }) {
   return (
     <ul
       className={`flex flex-col items-center gap-1.5 text-sm sm:flex-row sm:flex-wrap sm:justify-center sm:gap-x-5 sm:gap-y-1 ${className}`}
     >
-      {links.map(({ label, value, href, Icon }) => {
-        const content = (
-          <>
-            <Icon className={iconClassName} />
-            <span className="text-ink/50">{label}: </span>
-            <span className="text-ink/90">{value}</span>
-          </>
-        );
-
-        return (
-          <li key={label}>
-            {href ? (
-              <a
-                href={href}
-                {...(href.startsWith("http")
-                  ? { target: "_blank", rel: "noopener noreferrer" }
-                  : {})}
-                className="inline-flex items-center gap-1.5 transition hover:text-ink [&_span:last-child]:hover:text-ink"
-              >
-                {content}
-              </a>
-            ) : (
-              <span className="inline-flex items-center gap-1.5">{content}</span>
-            )}
-          </li>
-        );
-      })}
+      <li>
+        <InstagramLink className="inline-flex items-center gap-1.5 transition hover:text-ink [&_span:last-child]:hover:text-ink">
+          <InstagramIcon className="h-3.5 w-3.5 shrink-0 text-ink/80" />
+          <span className="text-ink/50">{INSTAGRAM_LABEL}: </span>
+          <span className="text-ink/90">{INSTAGRAM_HANDLE}</span>
+        </InstagramLink>
+      </li>
     </ul>
   );
 }
