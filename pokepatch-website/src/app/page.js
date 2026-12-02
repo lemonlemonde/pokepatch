@@ -10,6 +10,11 @@ import HomeStructuredData from "@/components/HomeStructuredData";
 import QueueCount from "@/components/QueueCount";
 import QueueSpeedGuide from "@/components/QueueSpeedGuide";
 import {
+  INSTAGRAM_HANDLE,
+  INSTAGRAM_HREF,
+  InstagramButton,
+} from "@/components/SocialLinks";
+import {
   marketingExtras,
   marketingHighValue,
   marketingServices,
@@ -62,6 +67,12 @@ const faqs = [
     question: "How do I send in my cards?",
     answer:
       "Request a quote with photos, then drop off in North San Jose or mail them in from anywhere in the US. We'll reply with options and next steps.",
+  },
+  {
+    id: "contact",
+    question: "How can I contact you?",
+    answer: `DM us on Instagram at ${INSTAGRAM_HANDLE}. Ask anything before you request a quote, or check in on cards we're working on.`,
+    link: { href: INSTAGRAM_HREF, label: `Message ${INSTAGRAM_HANDLE}` },
   },
   {
     question: "What kinds of cards do you restore?",
@@ -233,13 +244,14 @@ export default function Home() {
               <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-ink/60 md:text-base">
                 Send a few photos — we&apos;ll get back to you within 1 day.
               </p>
-              <div className="mt-8 sm:mt-10">
+              <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:mt-10 sm:flex-row">
                 <Button
                   href="/quote"
                   className="w-full min-h-12 text-center font-mono text-xs uppercase tracking-[0.18em] sm:w-auto"
                 >
                   Get Free Quote
                 </Button>
+                <InstagramButton className="w-full min-h-12 text-center font-mono text-xs uppercase tracking-[0.18em] sm:w-auto" />
               </div>
             </div>
           </ScrollReveal>
