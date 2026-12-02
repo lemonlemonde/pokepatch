@@ -22,7 +22,7 @@ function formatReceiptPercent(percent) {
  * then order-level adjustments, total.
  *
  * Pass either live `items`/`cards`/`adjustments` (admin + My Orders) or a
- * stored `receipt` snapshot (email / message history).
+ * stored `receipt` snapshot (email).
  */
 export default function QuoteReceipt({
   items = [],

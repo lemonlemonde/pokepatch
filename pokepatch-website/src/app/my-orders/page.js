@@ -46,92 +46,8 @@ export default function MyOrdersPage() {
       try {
         const { data, error: ordersError } = await supabase.rpc("get_my_orders");
         if (ordersError) throw ordersError;
-        const rows = data || [];
-
-        const orderIds = rows.map((row) => row.id).filter(Boolean);
-        /** @type {Map<string, number>} */
-        const unreadCountByOrder = new Map();
-        /** @type {Map<string, string>} */
-        const latestUnreadAtByOrder = new Map();
-        /** @type {Map<string, string>} */
-        const latestMessageAtByOrder = new Map();
-
-        function recordUnread(orderId, sentAt) {
-          unreadCountByOrder.set(
-            orderId,
-            (unreadCountByOrder.get(orderId) ?? 0) + 1
-          );
-          if (!sentAt) return;
-          const prevUnread = latestUnreadAtByOrder.get(orderId);
-          if (
-            !prevUnread ||
-            new Date(sentAt).getTime() > new Date(prevUnread).getTime()
-          ) {
-            latestUnreadAtByOrder.set(orderId, sentAt);
-          }
-        }
-
-        function recordLatestMessage(orderId, sentAt) {
-          if (!sentAt) return;
-          const prev = latestMessageAtByOrder.get(orderId);
-          if (
-            !prev ||
-            new Date(sentAt).getTime() > new Date(prev).getTime()
-          ) {
-            latestMessageAtByOrder.set(orderId, sentAt);
-          }
-        }
-
-        if (orderIds.length > 0) {
-          const { data: messageRows, error: messagesError } = await supabase
-            .from("customer_messages")
-            .select("order_id, sent_at, read_at, sender")
-            .in("order_id", orderIds);
-          if (messagesError) {
-            // Older DBs may lack sender — fall back without it.
-            const fallback = await supabase
-              .from("customer_messages")
-              .select("order_id, sent_at, read_at")
-              .in("order_id", orderIds);
-            if (fallback.error) {
-              console.error("Failed to load order messages", fallback.error);
-            } else {
-              for (const row of fallback.data ?? []) {
-                const orderId = row.order_id;
-                if (!orderId) continue;
-                recordLatestMessage(orderId, row.sent_at);
-                if (row.read_at == null) {
-                  recordUnread(orderId, row.sent_at);
-                }
-              }
-            }
-          } else {
-            for (const row of messageRows ?? []) {
-              const orderId = row.order_id;
-              if (!orderId) continue;
-              recordLatestMessage(orderId, row.sent_at);
-              // Only admin → customer messages drive unread chips.
-              if (row.read_at == null && row.sender !== "customer") {
-                recordUnread(orderId, row.sent_at);
-              }
-            }
-          }
-        }
-
         if (cancelled) return;
-        setOrders(
-          rows.map((row) => {
-            const unreadCount = unreadCountByOrder.get(row.id) ?? 0;
-            return {
-              ...row,
-              has_unread_messages: unreadCount > 0,
-              unread_message_count: unreadCount,
-              latest_unread_message_at:
-                latestUnreadAtByOrder.get(row.id) ?? null,
-              latest_message_at: latestMessageAtByOrder.get(row.id) ?? null,
-            };
-          })
-        );
+        setOrders(data || []);
       } catch (err) {
         if (!cancelled) {
           setError(err.message || "Failed to load orders");
@@ -155,32 +71,6 @@ export default function MyOrdersPage() {
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [user]);
-
-  useEffect(() => {
-    function onMessagesRead(event) {
-      const orderId = event?.detail?.orderId;
-      if (!orderId) return;
-      setOrders((current) =>
-        current.map((entry) =>
-          entry.id === orderId
-            ? {
-                ...entry,
-                has_unread_messages: false,
-                unread_message_count: 0,
-                latest_message_at:
-                  entry.latest_message_at ??
-                  entry.latest_unread_message_at ??
-                  null,
-                latest_unread_message_at: null,
-              }
-            : entry
-        )
-      );
-    }
-    window.addEventListener("pokepatch:messages-read", onMessagesRead);
-    return () =>
-      window.removeEventListener("pokepatch:messages-read", onMessagesRead);
-  }, []);
 
   const ordersByStatus = useMemo(
     () => groupOrdersByStatus(orders),
@@ -232,7 +122,7 @@ export default function MyOrdersPage() {
       <div className="animate-fade-up">
         <SectionHeading
           note="Orders"
-          subtitle="Track, message, and edit your restoration orders."
+          subtitle="Track and edit your restoration orders."
         >
           My orders
         </SectionHeading>

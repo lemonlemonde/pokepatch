@@ -10,8 +10,8 @@ export const metadata = {
 };
 
 // AdminApp lives in the layout so it stays mounted across the section routes
-// (/admin/orders, /admin/orders/all, /admin/tasks, /admin/gallery,
-// /admin/studio). Legacy /admin/messages redirects to /admin/tasks.
+// (/admin/orders, /admin/orders/all, /admin/gallery, /admin/studio).
+// Legacy /admin/messages and /admin/tasks redirect to /admin/orders/.
 // The per-section pages render nothing; the active view is derived from the URL
 // inside AdminApp (including ?edit=<orderId> for the order editor).
 // `/admin` redirects to `/admin/orders/`.

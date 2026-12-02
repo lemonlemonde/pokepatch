@@ -114,7 +114,7 @@ Submit a quote on `/quote/`, then confirm:
 - Photos under `card-photos/order-<uuid>/card-<uuid>/...`
 - Discord: `New Order #N` header with a thread; inside it one message per card with photos + **Add quote**, then the wrap-up (contacts, quote overview, outreach text, **Save & notify**)
 - Press **Add quote** on a card → modal → submit → card message shows the quote and the wrap-up total updates; order flips to pending drop-off once all cards are quoted
-- Press **Save & notify** on the wrap-up → modal preview → submit → customer email sent, `customer_messages` row created, wrap-up shows "Emailed …"
+- Press **Save & notify** on the wrap-up → modal preview → submit → customer email sent, wrap-up shows "Emailed …"
 
 Admin `update_order` (service role) should change working tables only and **not** post to Discord.
 

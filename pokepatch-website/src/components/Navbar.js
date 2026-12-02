@@ -7,7 +7,6 @@ import { usePathname } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { isCustomerAuthEnabled } from "@/lib/customerAuth";
 import { isAdminAllowedEmail } from "@/lib/adminAccess";
-import { supabase } from "@/lib/supabaseClient";
 import logo from "../app/pokepatch_icon.png";
 import { REVEAL_EASE } from "@/components/ExpandReveal";
 
@@ -46,7 +45,6 @@ function MenuIcon({ open }) {
 export default function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
   const pathname = usePathname();
   const customerAuthEnabled = isCustomerAuthEnabled();
   const { user } = useAuth();
@@ -63,56 +61,11 @@ export default function Navbar() {
     setMenuOpen(false);
   }, [pathname]);
 
-  useEffect(() => {
-    if (!customerAuthEnabled || !user || !supabase) {
-      setUnreadCount(0);
-      return undefined;
-    }
-
-    let cancelled = false;
-
-    async function refreshUnread() {
-      try {
-        const { data, error } = await supabase.rpc("get_my_unread_message_count");
-        if (error) throw error;
-        if (!cancelled) {
-          setUnreadCount(Number(data) || 0);
-        }
-      } catch {
-        if (!cancelled) setUnreadCount(0);
-      }
-    }
-
-    refreshUnread();
-
-    const onFocus = () => refreshUnread();
-    const onRead = () => refreshUnread();
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") refreshUnread();
-    };
-    window.addEventListener("focus", onFocus);
-    window.addEventListener("pokepatch:messages-read", onRead);
-    document.addEventListener("visibilitychange", onVisibility);
-
-    const onOrdersPath = normalizePath(pathname).startsWith("/my-orders");
-    const pollId = onOrdersPath
-      ? window.setInterval(refreshUnread, 15000)
-      : null;
-
-    return () => {
-      cancelled = true;
-      window.removeEventListener("focus", onFocus);
-      window.removeEventListener("pokepatch:messages-read", onRead);
-      document.removeEventListener("visibilitychange", onVisibility);
-      if (pollId != null) window.clearInterval(pollId);
-    };
-  }, [customerAuthEnabled, user, pathname]);
-
   const links = [...BASE_LINKS];
   if (customerAuthEnabled) {
     if (user) {
       links.push(
-        { href: "/my-orders", label: "My Orders", badge: unreadCount },
+        { href: "/my-orders", label: "My Orders" },
         { href: "/account", label: "Account" },
       );
       if (showAdmin) {
@@ -163,19 +116,14 @@ export default function Navbar() {
           </Link>
 
           <ul className="hidden items-center gap-1 sm:flex sm:gap-2">
-            {links.map(({ href, label, badge }) => (
+            {links.map(({ href, label }) => (
               <li key={href}>
                 <Link
                   href={href}
                   aria-current={isActive(href) ? "page" : undefined}
-                  className={`${linkClassName(href)} inline-flex items-center gap-1.5`}
+                  className={linkClassName(href)}
                 >
                   {label}
-                  {badge > 0 ? (
-                    <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-ink px-1.5 text-[11px] font-bold leading-5 text-night">
-                      {badge > 99 ? "99+" : badge}
-                    </span>
-                  ) : null}
                 </Link>
               </li>
             ))}
@@ -204,21 +152,16 @@ export default function Navbar() {
               className="mt-2 space-y-1 border-t border-ink/10 pt-2"
               aria-hidden={!menuOpen}
             >
-              {links.map(({ href, label, badge }) => (
+              {links.map(({ href, label }) => (
                 <li key={href}>
                   <Link
                     href={href}
                     tabIndex={menuOpen ? undefined : -1}
                     aria-current={isActive(href) ? "page" : undefined}
                     onClick={() => setMenuOpen(false)}
-                    className={`${linkClassName(href)} inline-flex items-center gap-1.5`}
+                    className={linkClassName(href)}
                   >
                     {label}
-                    {badge > 0 ? (
-                      <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-ink px-1.5 text-[11px] font-bold leading-5 text-night">
-                        {badge > 99 ? "99+" : badge}
-                      </span>
-                    ) : null}
                   </Link>
                 </li>
               ))}

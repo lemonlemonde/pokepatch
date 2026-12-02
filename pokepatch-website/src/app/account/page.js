@@ -303,7 +303,9 @@ export default function AccountPage() {
             <div className="space-y-3">
               <p className="text-sm font-bold text-ink">Contact methods</p>
               <p className="text-sm text-ink/70">
-                You&apos;ll choose how we reach you on each quote.
+                These methods are copied onto each quote. We only contact you
+                through the methods on your quote — not through the website —
+                so keep them up to date.
               </p>
               {CONTACT_TYPES.map((type) => (
                 <div key={type.value}>

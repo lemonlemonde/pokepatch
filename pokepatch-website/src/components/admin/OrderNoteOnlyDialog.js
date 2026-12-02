@@ -11,14 +11,14 @@ function fieldClassName() {
   return "w-full rounded-xl border border-ink/15 bg-cream px-3.5 py-2.5 text-sm text-ink outline-none transition focus:border-mint focus:ring-2 focus:ring-mint/20";
 }
 
-/** Note-only message — no order edit / no diff. */
+/** Email-only note — no order edit / no diff. */
 export default function OrderNoteOnlyDialog({
   open,
   displayId,
   customerEmail,
   initialSubject = null,
   initialBody = "",
-  title = "Send message",
+  title = "Email customer",
   sending = false,
   onCancel,
   onSend,
@@ -65,7 +65,7 @@ export default function OrderNoteOnlyDialog({
       return;
     }
     if (!note.trim()) {
-      setError("Write a message.");
+      setError("Write the email.");
       return;
     }
     try {
@@ -73,7 +73,7 @@ export default function OrderNoteOnlyDialog({
         onSend({ subject: subject.trim(), body: note.trim() })
       );
     } catch (err) {
-      setError(err?.message || "Failed to send message");
+      setError(err?.message || "Failed to send email");
     }
   }
 
@@ -123,7 +123,7 @@ export default function OrderNoteOnlyDialog({
               onChange={(event) => setNote(event.target.value)}
               rows={5}
               disabled={sending}
-              placeholder="Write a message…"
+              placeholder="Write the email…"
               className={fieldClassName()}
             />
           </label>
@@ -143,7 +143,7 @@ export default function OrderNoteOnlyDialog({
             disabled={sending}
             className="rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-night transition hover:brightness-110 disabled:opacity-40"
           >
-            {sending ? "Sending…" : "Send message"}
+            {sending ? "Sending…" : "Send email"}
           </button>
         </div>
       </div>

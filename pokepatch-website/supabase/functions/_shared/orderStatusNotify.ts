@@ -10,8 +10,6 @@ import { sendCustomerEmail } from "./customerMessages.ts";
 import { isOwnerOrderDisplayId } from "./ownerOrder.ts";
 import type { ChangelogPayload } from "./resend.ts";
 
-const DEDUPE_WINDOW_MS = 10 * 60 * 1000;
-
 export type OrderStatusSnapshot = {
   id: string;
   display_id: number | string;
@@ -141,20 +139,6 @@ export async function loadOrderStatusSnapshot(
   return snapshotFromOrderRow(data);
 }
 
-function changelogHasStatusLine(
-  changelog: unknown,
-  fromLabel: string,
-  toLabel: string,
-): boolean {
-  if (!changelog || typeof changelog !== "object") return false;
-  const orderChanges = (changelog as { orderChanges?: unknown }).orderChanges;
-  if (!Array.isArray(orderChanges)) return false;
-  const expected = statusChangeLine(fromLabel, toLabel).toLowerCase();
-  return orderChanges.some(
-    (line) => String(line ?? "").trim().toLowerCase() === expected,
-  );
-}
-
 /**
  * pending quote → canceled is emailed by cancel-stale-quotes (cron) or the
  * admin editor save dialog (forced notify). Skip the generic auto email there.
@@ -181,31 +165,7 @@ function shouldSkipAutomaticOrderStatusEmail(
   return null;
 }
 
-async function alreadyNotifiedRecently(
-  supabase: SupabaseClient,
-  orderId: string,
-  fromLabel: string,
-  toLabel: string,
-): Promise<boolean> {
-  const since = new Date(Date.now() - DEDUPE_WINDOW_MS).toISOString();
-  const { data, error } = await supabase
-    .from("customer_messages")
-    .select("id, changelog")
-    .eq("order_id", orderId)
-    .in("email_status", ["pending", "sent"])
-    .gte("created_at", since)
-    .limit(20);
-  if (error) {
-    console.error("order-status notify: dedupe lookup failed", error);
-    return false;
-  }
-  return (data ?? []).some((row) =>
-    changelogHasStatusLine(row.changelog, fromLabel, toLabel),
-  );
-}
-
 async function notifyOrderStatusIfChanged(
-  supabase: SupabaseClient,
   from: OrderStatusSnapshot | null | undefined,
   to: OrderStatusSnapshot | null | undefined,
 ): Promise<{ sent: boolean; skipped?: string; error?: string }> {
@@ -219,9 +179,6 @@ async function notifyOrderStatusIfChanged(
 
   const fromLabel = labelForSnapshot(from);
   const toLabel = labelForSnapshot(to);
-  if (await alreadyNotifiedRecently(supabase, to.id, fromLabel, toLabel)) {
-    return { sent: false, skipped: "already_notified" };
-  }
 
   const changelog: ChangelogPayload = {
     orderChanges: [statusChangeLine(fromLabel, toLabel)],
@@ -233,11 +190,8 @@ async function notifyOrderStatusIfChanged(
       : `Your order is now ${lowered}`;
 
   const result = await sendCustomerEmail({
-    supabase,
-    orderId: to.id,
     orderDisplayId: to.display_id,
     to: email,
-    userId: to.user_id,
     subject,
     body: "",
     changelog,
@@ -252,5 +206,5 @@ export async function notifyOrderStatusAfterChange(
   from: OrderStatusSnapshot | null | undefined,
 ): Promise<{ sent: boolean; skipped?: string; error?: string }> {
   const to = await loadOrderStatusSnapshot(supabase, orderId);
-  return notifyOrderStatusIfChanged(supabase, from, to);
+  return notifyOrderStatusIfChanged(from, to);
 }
