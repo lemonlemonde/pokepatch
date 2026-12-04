@@ -78,15 +78,14 @@ export function describeQuoteValidationErrors(errors, cards) {
   if (errors.deliveryMethod) {
     lines.push("Choose a delivery method (local drop-off or shipping).");
   }
-  if (errors.phone === "invalid") {
+  if (errors.phone) {
     lines.push("Enter a valid phone number.");
-  } else if (errors.phone) {
+  }
+  if (errors.preferredContact === "phone") {
     lines.push("Enter a phone number.");
-  }
-  if (errors.instagram) {
+  } else if (errors.preferredContact === "instagram") {
     lines.push("Enter an Instagram username.");
-  }
-  if (errors.preferredContact) {
+  } else if (errors.preferredContact) {
     lines.push("Choose how we'll contact you.");
   }
   if (errors.noCards) {
@@ -113,6 +112,8 @@ export function inlineFieldErrorMessage(key, detail) {
     case "deliveryMethod":
       return "Choose local drop-off or shipping.";
     case "preferredContact":
+      if (detail === "phone") return "Enter a phone number.";
+      if (detail === "instagram") return "Enter an Instagram username.";
       return "Choose phone or Instagram.";
     case "phone":
       return detail === "invalid"
