@@ -24,7 +24,6 @@ import {
   hasContactFieldErrors,
   isOfferedContactType,
   preferredContactOptions,
-  preferredContactReachSentence,
 } from "@/lib/contacts";
 import { sanitizeFilename } from "@/lib/customerOrderMedia";
 import { compressImageForUpload, makeThumbForUpload } from "@/lib/imageCompression";
@@ -161,8 +160,7 @@ function hasFieldErrors(errors) {
     errors.email ||
     errors.deliveryMethod ||
     errors.preferredContact ||
-    errors.phone ||
-    errors.instagram
+    errors.phone
   ) {
     return true;
   }
@@ -186,14 +184,11 @@ function getFirstErrorElement(errors, cards) {
   if (errors.deliveryMethod) {
     return document.getElementById("delivery_method");
   }
-  if (errors.phone) {
-    return document.getElementById("contact_phone");
-  }
-  if (errors.instagram) {
-    return document.getElementById("contact_instagram");
-  }
   if (errors.preferredContact) {
     return document.getElementById("preferred_contact");
+  }
+  if (errors.phone) {
+    return document.getElementById("contact_phone");
   }
   if (errors.noCards) {
     return document.getElementById("cards_empty");
@@ -408,7 +403,7 @@ export default function QuoteForm() {
     onFormInteraction();
     setContactValues((prev) => ({ ...prev, [type]: value }));
     if (type === "phone") clearFieldError("phone");
-    if (type === "instagram") clearFieldError("instagram");
+    if (type === preferredContactId) clearFieldError("preferredContact");
   }
 
   function updateCard(id, patch) {
@@ -1159,15 +1154,12 @@ export default function QuoteForm() {
           </select>
           {fieldErrors?.preferredContact ? (
             <p className="mt-1 text-sm text-error" role="alert">
-              {inlineFieldErrorMessage("preferredContact")}
+              {inlineFieldErrorMessage(
+                "preferredContact",
+                fieldErrors.preferredContact
+              )}
             </p>
           ) : null}
-          <p className="rounded-xl border border-mint/35 bg-mint/10 px-3.5 py-2.5 text-sm font-semibold text-ink">
-            {preferredContactReachSentence({
-              preferredId: preferredContactId,
-              contactValues,
-            })}
-          </p>
         </div>
       </section>
 

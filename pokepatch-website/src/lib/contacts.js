@@ -56,27 +56,33 @@ export function isValidPhone(value) {
   return false;
 }
 
-export function phoneFieldError(value, { required = false } = {}) {
+export function phoneFieldError(value) {
   const trimmed = String(value ?? "").trim();
-  if (!trimmed) return required ? "required" : false;
+  if (!trimmed) return false;
   return isValidPhone(trimmed) ? false : "invalid";
 }
 
 export function contactFieldErrors({ preferredId, contactValues } = {}) {
-  const phoneValue = contactValues?.phone ?? "";
-  const instagramValue = (contactValues?.instagram ?? "").trim();
+  const phone = (contactValues?.phone ?? "").trim();
+  const instagram = (contactValues?.instagram ?? "").trim();
+
+  let preferredContact = false;
+  if (!isOfferedContactType(preferredId)) {
+    preferredContact = "required";
+  } else if (preferredId === "phone" && !phone) {
+    preferredContact = "phone";
+  } else if (preferredId === "instagram" && !instagram) {
+    preferredContact = "instagram";
+  }
+
   return {
-    preferredContact: isOfferedContactType(preferredId) ? false : "required",
-    phone: phoneFieldError(phoneValue, { required: preferredId === "phone" }),
-    instagram:
-      preferredId === "instagram" && !instagramValue ? "required" : false,
+    preferredContact,
+    phone: phoneFieldError(phone),
   };
 }
 
 export function hasContactFieldErrors(errors) {
-  return Boolean(
-    errors?.preferredContact || errors?.phone || errors?.instagram
-  );
+  return Boolean(errors?.preferredContact || errors?.phone);
 }
 
 /** Dropdown options for admin: Discord only when the row is already Discord. */
@@ -87,26 +93,4 @@ export function contactTypeOptionsFor(currentType) {
 
 export function isPreferredContact(preferredType, contactType) {
   return (preferredType || "email") === contactType;
-}
-
-export function preferredContactReachSentence({
-  preferredId,
-  contactValues,
-  preferredValue,
-}) {
-  if (!isOfferedContactType(preferredId)) {
-    return "Choose phone or Instagram.";
-  }
-  const label = contactTypeLabel(preferredId);
-  const value = (
-    contactValues?.[preferredId] ??
-    preferredValue ??
-    ""
-  ).trim();
-  if (!value) {
-    return preferredId === "instagram"
-      ? "Enter your Instagram username so we can reach you."
-      : "Enter your phone number so we can reach you.";
-  }
-  return `We'll only contact you by ${label} at ${value}. Make sure this is correct.`;
 }

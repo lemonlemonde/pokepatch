@@ -24,7 +24,6 @@ import {
   hasContactFieldErrors,
   isOfferedContactType,
   preferredContactOptions,
-  preferredContactReachSentence,
 } from "@/lib/contacts";
 import {
   CARD_PHOTOS_BUCKET,
@@ -265,9 +264,12 @@ export default function CustomerOrderEditor({ order, onSaved, onCanceled }) {
       ...current,
       contactValues: { ...current.contactValues, [type]: value },
     }));
-    setFieldErrors((prev) =>
-      prev ? { ...prev, [type]: false } : prev
-    );
+    setFieldErrors((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, [type]: false };
+      if (type === draft.preferredContactId) next.preferredContact = false;
+      return next;
+    });
   }
 
   function updateCard(cardId, patch) {
@@ -718,15 +720,12 @@ export default function CustomerOrderEditor({ order, onSaved, onCanceled }) {
           </select>
           {fieldErrors?.preferredContact ? (
             <p className="mt-1 text-sm text-error" role="alert">
-              {inlineFieldErrorMessage("preferredContact")}
+              {inlineFieldErrorMessage(
+                "preferredContact",
+                fieldErrors.preferredContact
+              )}
             </p>
           ) : null}
-          <p className="rounded-xl border border-mint/35 bg-mint/10 px-3.5 py-2.5 text-sm font-semibold text-ink">
-            {preferredContactReachSentence({
-              preferredId: draft.preferredContactId,
-              contactValues: draft.contactValues,
-            })}
-          </p>
         </div>
       </section>
 
