@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Button from "@/components/Button";
+import {
+  INSTAGRAM_TEXT_CLASS,
+  InstagramLink,
+} from "@/components/SocialLinks";
 import { StagedCardPhotoPreviews } from "@/components/CardPhotoPreviews";
 import QuoteLoginDialog from "@/components/QuoteLoginDialog";
 import WhiteningDisclaimerDialog from "@/components/WhiteningDisclaimerDialog";
@@ -14,9 +18,10 @@ import { isSupabaseConfigured, supabase } from "@/lib/supabaseClient";
 import {
   CONTACT_FIELD_HINTS,
   CONTACT_TYPES,
-  OTHER_CONTACTS_COPY,
-  effectivePreferredContactId,
+  CONTACTS_COPY,
+  contactFieldErrors,
   filledContactTypes,
+  hasContactFieldErrors,
   isOfferedContactType,
   preferredContactOptions,
   preferredContactReachSentence,
@@ -31,7 +36,6 @@ import { DAMAGE_TAGS, normalizeDamageTags } from "@/lib/gallery";
 import PrioritySplitDialog from "@/components/PrioritySplitDialog";
 import QueueSpeedPicker from "@/components/QueueSpeedPicker";
 import PsaReadyPicker from "@/components/PsaReadyPicker";
-import { SHIPPING_COST_COPY } from "@/lib/psaReady";
 import {
   CARD_WHITENING_WARNING,
   hasMixedCardPriority,
@@ -49,7 +53,6 @@ import {
   describeQuoteValidationErrors,
   emptyContactValues,
   friendlySubmitError,
-  hasAdditionalContact,
   inlineFieldErrorMessage,
   isLikelyImageFile,
   isQuoteCardComplete as isCardComplete,
@@ -109,6 +112,7 @@ function getFieldErrors({
   email,
   deliveryMethod,
   contactValues,
+  preferredContactId,
   cards,
   whiteningFaqAcked,
 }) {
@@ -117,7 +121,10 @@ function getFieldErrors({
     lastName: lastName.trim() === "",
     email: emailFieldError(email),
     deliveryMethod: deliveryMethod === "",
-    contacts: !hasAdditionalContact(contactValues),
+    ...contactFieldErrors({
+      preferredId: preferredContactId,
+      contactValues,
+    }),
     cards: {},
     // Only true when there are literally no card rows. Any card the visitor
     // has started (or left blank) gets per-field errors below instead, so the
@@ -153,7 +160,9 @@ function hasFieldErrors(errors) {
     errors.lastName ||
     errors.email ||
     errors.deliveryMethod ||
-    errors.contacts
+    errors.preferredContact ||
+    errors.phone ||
+    errors.instagram
   ) {
     return true;
   }
@@ -177,12 +186,14 @@ function getFirstErrorElement(errors, cards) {
   if (errors.deliveryMethod) {
     return document.getElementById("delivery_method");
   }
-  if (errors.contacts) {
-    const firstType = CONTACT_TYPES[0]?.value;
-    return (
-      (firstType ? document.getElementById(`contact_${firstType}`) : null) ??
-      document.getElementById("additional_contacts")
-    );
+  if (errors.phone) {
+    return document.getElementById("contact_phone");
+  }
+  if (errors.instagram) {
+    return document.getElementById("contact_instagram");
+  }
+  if (errors.preferredContact) {
+    return document.getElementById("preferred_contact");
   }
   if (errors.noCards) {
     return document.getElementById("cards_empty");
@@ -283,12 +294,24 @@ export default function QuoteForm() {
       lastName.trim() &&
       hasEmail &&
       deliveryMethod &&
-      hasAdditionalContact(contactValues)
+      !hasContactFieldErrors(
+        contactFieldErrors({
+          preferredId: preferredContactId,
+          contactValues,
+        })
+      )
     ) {
       customerInfoCompletedRef.current = true;
       capture("quote_form_step_completed", { step: "customer_info" });
     }
-  }, [firstName, lastName, email, deliveryMethod, contactValues]);
+  }, [
+    firstName,
+    lastName,
+    email,
+    deliveryMethod,
+    contactValues,
+    preferredContactId,
+  ]);
 
   useEffect(() => {
     if (cardDetailsCompletedRef.current) return;
@@ -384,7 +407,8 @@ export default function QuoteForm() {
   function updateContactValue(type, value) {
     onFormInteraction();
     setContactValues((prev) => ({ ...prev, [type]: value }));
-    if (value.trim() !== "") clearFieldError("contacts");
+    if (type === "phone") clearFieldError("phone");
+    if (type === "instagram") clearFieldError("instagram");
   }
 
   function updateCard(id, patch) {
@@ -536,10 +560,6 @@ export default function QuoteForm() {
 
   const filledTypes = filledContactTypes(contactValues);
   const preferredOptions = preferredContactOptions(contactValues);
-  const effectivePreferredId = effectivePreferredContactId(
-    preferredContactId,
-    contactValues
-  );
 
   // True once the visitor has been told this email belongs to an account and
   // chose to continue as a guest anyway. They have to change it or log in.
@@ -616,6 +636,7 @@ export default function QuoteForm() {
       email,
       deliveryMethod,
       contactValues,
+      preferredContactId,
       cards,
       whiteningFaqAcked,
     });
@@ -727,7 +748,7 @@ export default function QuoteForm() {
       setStatus("submitting");
       phase = "insert";
 
-      const preferredType = effectivePreferredId;
+      const preferredType = preferredContactId;
       const preferredValue = (contactValues[preferredType] ?? "").trim();
 
       const heardAboutOption = HEARD_ABOUT_OPTIONS.find(
@@ -957,13 +978,6 @@ export default function QuoteForm() {
           <label htmlFor="customer_email" className="mb-1 block text-sm font-bold text-ink">
             Email <span className="text-error">*</span>
           </label>
-          <p className="mb-2 text-sm text-ink/70">
-            {user
-              ? "We'll send your quote and updates to your account email."
-              : "We'll send your quote and updates to this email."}{" "}
-            Double-check it — we only contact you through the methods on this
-            quote, not through the website.
-          </p>
           <input
             id="customer_email"
             name="customer_email"
@@ -1059,7 +1073,7 @@ export default function QuoteForm() {
             <span>
               <span className="block text-sm text-ink">📦 Shipping</span>
               <span className="mt-0.5 block text-xs text-ink/60">
-                {SHIPPING_COST_COPY}
+                You pay shipping
               </span>
             </span>
           </label>
@@ -1067,18 +1081,13 @@ export default function QuoteForm() {
 
         <div id="additional_contacts" className="scroll-mt-24 space-y-3">
           <p className="text-sm font-bold text-ink">
-            Other forms of contact <span className="text-error">*</span>
+            Forms of contact <span className="text-error">*</span>
           </p>
-          <p className="text-sm text-ink/70">{OTHER_CONTACTS_COPY}</p>
-          {fieldErrors?.contacts && (
-            <p className="text-sm text-error" role="alert">
-              {inlineFieldErrorMessage("contacts")}
-            </p>
-          )}
+          <p className="text-sm text-ink/70">{CONTACTS_COPY}</p>
           {CONTACT_TYPES.map((type) => {
             const value = contactValues[type.value] ?? "";
             const locked = !!lockedTypes[type.value];
-            const showError = fieldErrors?.contacts && value.trim() === "";
+            const typeError = fieldErrors?.[type.value];
             return (
               <div key={type.value}>
                 <label
@@ -1095,8 +1104,8 @@ export default function QuoteForm() {
                   placeholder={
                     type.value === "phone" ? "(555) 555-5555" : "@yourusername"
                   }
-                  className={fieldClassName(showError, locked)}
-                  aria-invalid={showError || undefined}
+                  className={fieldClassName(typeError, locked)}
+                  aria-invalid={typeError || undefined}
                   disabled={locked}
                   readOnly={locked}
                   title={
@@ -1105,7 +1114,11 @@ export default function QuoteForm() {
                       : undefined
                   }
                 />
-                {locked ? (
+                {typeError ? (
+                  <p className="mt-1 text-sm text-error" role="alert">
+                    {inlineFieldErrorMessage(type.value, typeError)}
+                  </p>
+                ) : locked ? (
                   <AccountFieldNote>
                     Saved contact methods come from your account.
                   </AccountFieldNote>
@@ -1128,27 +1141,30 @@ export default function QuoteForm() {
           </label>
           <select
             id="preferred_contact"
-            value={effectivePreferredId}
-            disabled={preferredOptions.length === 0}
+            value={preferredContactId}
             onChange={(e) => {
               onFormInteraction();
+              clearFieldError("preferredContact");
               setPreferredContactId(e.target.value);
             }}
-            className={fieldClassName()}
+            className={fieldClassName(fieldErrors?.preferredContact)}
+            aria-invalid={fieldErrors?.preferredContact || undefined}
           >
-            {preferredOptions.length === 0 ? (
-              <option value="">Add a phone or Instagram first</option>
-            ) : (
-              preferredOptions.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))
-            )}
+            <option value="">Choose one</option>
+            {preferredOptions.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
           </select>
+          {fieldErrors?.preferredContact ? (
+            <p className="mt-1 text-sm text-error" role="alert">
+              {inlineFieldErrorMessage("preferredContact")}
+            </p>
+          ) : null}
           <p className="rounded-xl border border-mint/35 bg-mint/10 px-3.5 py-2.5 text-sm font-semibold text-ink">
             {preferredContactReachSentence({
-              preferredId: effectivePreferredId,
+              preferredId: preferredContactId,
               contactValues,
             })}
           </p>
@@ -1160,9 +1176,11 @@ export default function QuoteForm() {
           <h2 className="text-xl font-bold text-ink">Cards</h2>
           <p className="mt-1 text-sm text-ink/70">
             Add up to {MAX_CARDS} cards. Queue speed and sleeve are chosen per
-            card. For more than {MAX_CARDS} cards, submit as 1 card entry with a
-            photo of the entire bulk lot and a combined description, submit a
-            separate order, or reach out.
+            card. For more than {MAX_CARDS} cards, please reach out on{" "}
+            <InstagramLink className={INSTAGRAM_TEXT_CLASS}>
+              Instagram
+            </InstagramLink>
+            .
           </p>
         </div>
 
@@ -1400,9 +1418,12 @@ export default function QuoteForm() {
           </button>
           {cards.length >= MAX_CARDS && (
             <p className="text-sm text-ink/70">
-              Maximum of {MAX_CARDS} cards. For larger lots, use one card entry
-              with a photo of the entire lot and a description, submit a
-              separate order, or reach out.
+              Maximum of {MAX_CARDS} cards. For larger lots, please reach out
+              on{" "}
+              <InstagramLink className={INSTAGRAM_TEXT_CLASS}>
+                Instagram
+              </InstagramLink>
+              .
             </p>
           )}
         </div>

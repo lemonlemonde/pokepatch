@@ -7,6 +7,10 @@ import {
   CardPhotoPreviewGrid,
   StagedCardPhotoPreviews,
 } from "@/components/CardPhotoPreviews";
+import {
+  INSTAGRAM_TEXT_CLASS,
+  InstagramLink,
+} from "@/components/SocialLinks";
 import Button from "@/components/Button";
 import WhiteningDisclaimerDialog from "@/components/WhiteningDisclaimerDialog";
 import WhiteningFaqAcknowledgment from "@/components/WhiteningFaqAcknowledgment";
@@ -14,8 +18,10 @@ import { useAuth } from "@/contexts/AuthContext";
 import {
   CONTACT_FIELD_HINTS,
   CONTACT_TYPES,
-  OTHER_CONTACTS_COPY,
+  CONTACTS_COPY,
+  contactFieldErrors,
   effectivePreferredContactId,
+  hasContactFieldErrors,
   isOfferedContactType,
   preferredContactOptions,
   preferredContactReachSentence,
@@ -54,7 +60,6 @@ import {
   describeQuoteValidationErrors,
   emptyContactValues,
   friendlySubmitError,
-  hasAdditionalContact,
   inlineFieldErrorMessage,
   isLikelyImageFile,
   isOrderEditCardComplete as isCardComplete,
@@ -253,10 +258,6 @@ export default function CustomerOrderEditor({ order, onSaved, onCanceled }) {
 
   const completeCards = draft.cards.filter(isCardComplete);
   const preferredOptions = preferredContactOptions(draft.contactValues);
-  const effectivePreferredId = effectivePreferredContactId(
-    draft.preferredContactId,
-    draft.contactValues
-  );
 
   function updateContactValue(type, value) {
     if (lockedTypes[type]) return;
@@ -264,6 +265,9 @@ export default function CustomerOrderEditor({ order, onSaved, onCanceled }) {
       ...current,
       contactValues: { ...current.contactValues, [type]: value },
     }));
+    setFieldErrors((prev) =>
+      prev ? { ...prev, [type]: false } : prev
+    );
   }
 
   function updateCard(cardId, patch) {
@@ -306,7 +310,10 @@ export default function CustomerOrderEditor({ order, onSaved, onCanceled }) {
   function validate() {
     const errors = {
       deliveryMethod: !draft.deliveryMethod,
-      contacts: !hasAdditionalContact(draft.contactValues),
+      ...contactFieldErrors({
+        preferredId: draft.preferredContactId,
+        contactValues: draft.contactValues,
+      }),
       // Only when there are literally no card rows; started or blank rows get
       // per-field errors below so this never reads as "no cards" otherwise.
       noCards: draft.cards.length === 0,
@@ -337,7 +344,7 @@ export default function CustomerOrderEditor({ order, onSaved, onCanceled }) {
     setFieldErrors({ ...errors, cards: cardErrors });
     return (
       !errors.deliveryMethod &&
-      !errors.contacts &&
+      !hasContactFieldErrors(errors) &&
       !errors.noCards &&
       !errors.whiteningFaqAck &&
       !hasCardFieldError
@@ -433,7 +440,7 @@ export default function CustomerOrderEditor({ order, onSaved, onCanceled }) {
         if (!keptPaths.has(path)) removedPaths.push(path);
       }
 
-      const preferredType = effectivePreferredId;
+      const preferredType = draft.preferredContactId;
       const preferredValue = (draft.contactValues[preferredType] ?? "").trim();
 
       const payload = {
@@ -607,21 +614,15 @@ export default function CustomerOrderEditor({ order, onSaved, onCanceled }) {
 
         <div id="additional_contacts" className="scroll-mt-24 space-y-3">
           <p className="text-sm font-bold text-ink">
-            Other forms of contact <span className="text-error">*</span>
+            Forms of contact <span className="text-error">*</span>
           </p>
           <p className="text-sm text-ink/70">
-            {OTHER_CONTACTS_COPY} Saved account contacts can&apos;t be edited
-            here.
+            {CONTACTS_COPY} Saved account contacts can&apos;t be edited here.
           </p>
-          {fieldErrors?.contacts ? (
-            <p className="text-sm text-error" role="alert">
-              {inlineFieldErrorMessage("contacts")}
-            </p>
-          ) : null}
           {CONTACT_TYPES.map((type) => {
             const value = draft.contactValues[type.value] ?? "";
             const locked = !!lockedTypes[type.value];
-            const showError = fieldErrors?.contacts && value.trim() === "";
+            const typeError = fieldErrors?.[type.value];
             const reason = lockReasons[type.value];
             return (
               <div key={type.value}>
@@ -641,8 +642,8 @@ export default function CustomerOrderEditor({ order, onSaved, onCanceled }) {
                   placeholder={
                     type.value === "phone" ? "(555) 555-5555" : "@yourusername"
                   }
-                  className={fieldClassName(showError, locked)}
-                  aria-invalid={showError || undefined}
+                  className={fieldClassName(typeError, locked)}
+                  aria-invalid={typeError || undefined}
                   disabled={busy || locked}
                   readOnly={locked}
                   title={
@@ -653,12 +654,16 @@ export default function CustomerOrderEditor({ order, onSaved, onCanceled }) {
                       : undefined
                   }
                 />
-                {locked && reason === "account" ? (
+                {typeError ? (
+                  <p className="mt-1 text-sm text-error" role="alert">
+                    {inlineFieldErrorMessage(type.value, typeError)}
+                  </p>
+                ) : locked && reason === "account" ? (
                   <AccountFieldNote>
                     Saved contact methods come from your account.
                   </AccountFieldNote>
                 ) : null}
-                {locked && reason === "orderOnly" ? (
+                {!typeError && locked && reason === "orderOnly" ? (
                   <p className="mt-1 text-xs text-ink/60">
                     This contact is only on this order, so it can&apos;t be
                     edited here.{" "}
@@ -671,7 +676,7 @@ export default function CustomerOrderEditor({ order, onSaved, onCanceled }) {
                     to manage it going forward.
                   </p>
                 ) : null}
-                {!locked ? (
+                {!typeError && !locked ? (
                   <p className="mt-1 text-xs text-ink/60">
                     {CONTACT_FIELD_HINTS[type.value]}
                   </p>
@@ -690,29 +695,35 @@ export default function CustomerOrderEditor({ order, onSaved, onCanceled }) {
           </label>
           <select
             id="edit_preferred_contact"
-            value={effectivePreferredId}
-            disabled={busy || preferredOptions.length === 0}
-            onChange={(event) =>
+            value={draft.preferredContactId}
+            disabled={busy}
+            onChange={(event) => {
               setDraft((current) => ({
                 ...current,
                 preferredContactId: event.target.value,
-              }))
-            }
-            className={fieldClassName()}
+              }));
+              setFieldErrors((prev) =>
+                prev ? { ...prev, preferredContact: false } : prev
+              );
+            }}
+            className={fieldClassName(fieldErrors?.preferredContact)}
+            aria-invalid={fieldErrors?.preferredContact || undefined}
           >
-            {preferredOptions.length === 0 ? (
-              <option value="">Add a phone or Instagram first</option>
-            ) : (
-              preferredOptions.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))
-            )}
+            <option value="">Choose one</option>
+            {preferredOptions.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
           </select>
+          {fieldErrors?.preferredContact ? (
+            <p className="mt-1 text-sm text-error" role="alert">
+              {inlineFieldErrorMessage("preferredContact")}
+            </p>
+          ) : null}
           <p className="rounded-xl border border-mint/35 bg-mint/10 px-3.5 py-2.5 text-sm font-semibold text-ink">
             {preferredContactReachSentence({
-              preferredId: effectivePreferredId,
+              preferredId: draft.preferredContactId,
               contactValues: draft.contactValues,
             })}
           </p>
@@ -724,9 +735,11 @@ export default function CustomerOrderEditor({ order, onSaved, onCanceled }) {
           <h2 className="text-xl font-bold text-ink">Cards</h2>
           <p className="mt-1 text-sm text-ink/70">
             Add up to {MAX_CARDS} cards. Queue speed and sleeve are chosen per
-            card. For more than {MAX_CARDS} cards, submit as 1 card entry with a
-            photo of the entire bulk lot and a combined description, submit a
-            separate order, or reach out.
+            card. For more than {MAX_CARDS} cards, please reach out on{" "}
+            <InstagramLink className={INSTAGRAM_TEXT_CLASS}>
+              Instagram
+            </InstagramLink>
+            .
           </p>
         </div>
 
@@ -1047,9 +1060,12 @@ export default function CustomerOrderEditor({ order, onSaved, onCanceled }) {
           </button>
           {draft.cards.length >= MAX_CARDS ? (
             <p className="text-sm text-ink/70">
-              Maximum of {MAX_CARDS} cards. For larger lots, use one card entry
-              with a photo of the entire lot and a description, submit a
-              separate order, or reach out.
+              Maximum of {MAX_CARDS} cards. For larger lots, please reach out
+              on{" "}
+              <InstagramLink className={INSTAGRAM_TEXT_CLASS}>
+                Instagram
+              </InstagramLink>
+              .
             </p>
           ) : null}
         </div>
