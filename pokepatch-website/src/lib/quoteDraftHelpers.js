@@ -21,12 +21,6 @@ export function emptyContactValues() {
   );
 }
 
-export function hasAdditionalContact(contactValues) {
-  return CONTACT_TYPES.some(
-    (type) => (contactValues[type.value] ?? "").trim() !== ""
-  );
-}
-
 /**
  * Note under account-locked fields — shared by quote + order edit forms.
  */
@@ -84,10 +78,16 @@ export function describeQuoteValidationErrors(errors, cards) {
   if (errors.deliveryMethod) {
     lines.push("Choose a delivery method (local drop-off or shipping).");
   }
-  if (errors.contacts) {
-    lines.push(
-      "Enter at least one other contact method (phone or Instagram)."
-    );
+  if (errors.phone === "invalid") {
+    lines.push("Enter a valid phone number.");
+  } else if (errors.phone) {
+    lines.push("Enter a phone number.");
+  }
+  if (errors.instagram) {
+    lines.push("Enter an Instagram username.");
+  }
+  if (errors.preferredContact) {
+    lines.push("Choose how we'll contact you.");
   }
   if (errors.noCards) {
     lines.push("Add at least one card.");
@@ -112,8 +112,14 @@ export function inlineFieldErrorMessage(key, detail) {
         : "Enter your email address.";
     case "deliveryMethod":
       return "Choose local drop-off or shipping.";
-    case "contacts":
-      return "Enter at least one: phone or Instagram.";
+    case "preferredContact":
+      return "Choose phone or Instagram.";
+    case "phone":
+      return detail === "invalid"
+        ? "Enter a valid phone number."
+        : "Enter a phone number.";
+    case "instagram":
+      return "Enter an Instagram username.";
     case "cardName":
       return "Enter a card name.";
     case "damageTags":
@@ -159,7 +165,7 @@ export function friendlySubmitError(err, phase = "submit") {
     return "Each card needs a name.";
   }
   if (/additional contact|contact value|contact_type/i.test(lower)) {
-    return "Enter at least one other contact method (phone or Instagram).";
+    return "Enter at least one contact method (phone or Instagram).";
   }
   if (/delivery_method/i.test(lower)) {
     return "Choose a delivery method (local drop-off or shipping).";

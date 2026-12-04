@@ -9,8 +9,8 @@ export const LEGACY_CONTACT_TYPES = [
   { value: "discord", label: "Discord" },
 ];
 
-export const OTHER_CONTACTS_COPY =
-  "Add at least one (phone or Instagram). We only contact you through the methods on this quote — not through the website — so make sure they are correct.";
+export const CONTACTS_COPY =
+  "We'll only contact you by phone or Instagram. Add at least one.";
 
 export const CONTACT_FIELD_HINTS = {
   phone: "We'll text or call this number. Double-check it is correct.",
@@ -34,16 +34,49 @@ export function filledContactTypes(contactValues) {
 }
 
 export function preferredContactOptions(contactValues) {
-  return filledContactTypes(contactValues).map((type) => ({
-    id: type.value,
-    label: `${type.label} (${contactValues[type.value].trim()})`,
-  }));
+  return CONTACT_TYPES.map((type) => {
+    const value = (contactValues?.[type.value] ?? "").trim();
+    return {
+      id: type.value,
+      label: value ? `${type.label} (${value})` : type.label,
+    };
+  });
 }
 
 export function effectivePreferredContactId(preferredId, contactValues) {
-  const options = preferredContactOptions(contactValues);
-  if (options.some((option) => option.id === preferredId)) return preferredId;
-  return options[0]?.id ?? "";
+  if (isOfferedContactType(preferredId)) return preferredId;
+  return filledContactTypes(contactValues)[0]?.value ?? "";
+}
+
+/** US numbers: 10 digits, or 11 starting with 1. */
+export function isValidPhone(value) {
+  const digits = String(value ?? "").replace(/\D/g, "");
+  if (digits.length === 10) return true;
+  if (digits.length === 11 && digits.startsWith("1")) return true;
+  return false;
+}
+
+export function phoneFieldError(value, { required = false } = {}) {
+  const trimmed = String(value ?? "").trim();
+  if (!trimmed) return required ? "required" : false;
+  return isValidPhone(trimmed) ? false : "invalid";
+}
+
+export function contactFieldErrors({ preferredId, contactValues } = {}) {
+  const phoneValue = contactValues?.phone ?? "";
+  const instagramValue = (contactValues?.instagram ?? "").trim();
+  return {
+    preferredContact: isOfferedContactType(preferredId) ? false : "required",
+    phone: phoneFieldError(phoneValue, { required: preferredId === "phone" }),
+    instagram:
+      preferredId === "instagram" && !instagramValue ? "required" : false,
+  };
+}
+
+export function hasContactFieldErrors(errors) {
+  return Boolean(
+    errors?.preferredContact || errors?.phone || errors?.instagram
+  );
 }
 
 /** Dropdown options for admin: Discord only when the row is already Discord. */
@@ -61,17 +94,19 @@ export function preferredContactReachSentence({
   contactValues,
   preferredValue,
 }) {
-  const type = isOfferedContactType(preferredId)
-    ? preferredId
-    : filledContactTypes(contactValues)[0]?.value;
-  if (!type) return "Add a phone or Instagram so we know how to reach you.";
-  const label = contactTypeLabel(type);
+  if (!isOfferedContactType(preferredId)) {
+    return "Choose phone or Instagram.";
+  }
+  const label = contactTypeLabel(preferredId);
   const value = (
-    contactValues?.[type] ??
+    contactValues?.[preferredId] ??
     preferredValue ??
     ""
   ).trim();
-  return value
-    ? `We'll only contact you by ${label} at ${value}. Make sure this is correct.`
-    : `We'll only contact you by ${label}. Make sure this is correct.`;
+  if (!value) {
+    return preferredId === "instagram"
+      ? "Enter your Instagram username so we can reach you."
+      : "Enter your phone number so we can reach you.";
+  }
+  return `We'll only contact you by ${label} at ${value}. Make sure this is correct.`;
 }
