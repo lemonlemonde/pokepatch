@@ -201,7 +201,7 @@ export function moneyFieldToPayload(value) {
   return parseMoneyInput(value);
 }
 
-/** One card HV entry from market value (tier %); null when under threshold / empty. */
+/** One card HV entry from market value (flat %); null when empty or $0. */
 function cardHvEntryFromMarket(marketValue) {
   const amount = hvSurchargeFromMarketValue(marketValue);
   if (amount == null) return null;
@@ -211,7 +211,7 @@ function cardHvEntryFromMarket(marketValue) {
   };
 }
 
-/** Build card HV map from market values only (tier %). */
+/** Build card HV map from market values only (flat %). */
 export function quoteCardHvFromMarkets(cards) {
   const out = {};
   for (const card of cards ?? []) {

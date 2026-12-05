@@ -28,7 +28,7 @@ Press **Add quote** → modal:
 | Field | What it does |
 |-------|--------------|
 | **Services** (checkboxes) | Surface Cleaning, Minor Damage, Major Damage, Minor Whitening, Major Whitening, Slab Cracking — always list price |
-| **Market value (Raw NM, $)** | Sets `cards.market_value_raw_nm`; HV fee from admin tiers ($200–$499 → 4%, $500+ → 8%) |
+| **Market value (Raw NM, $)** | Sets `cards.market_value_raw_nm`; HV fee is 10% of market value on every card |
 | **Note to customer** | `cards.admin_note` |
 
 Custom amounts / one-off services stay in the admin order editor.
