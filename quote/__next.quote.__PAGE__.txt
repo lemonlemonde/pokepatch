@@ -1,0 +1,33 @@
+2:"$Sreact.fragment"
+3:"/_next/static/chunks/3qfy96eoyh-ek.js"
+4:"/_next/static/chunks/1gcf8xnxs58vy.js"
+5:"/_next/static/chunks/1jdrq9r9im2e8.js"
+6:"/_next/static/chunks/3-qv5px7jzt84.js"
+7:I[39756,["$3","$4","$5","$6"],"default"]
+8:I[37457,["$3","$4","$5","$6"],"default"]
+d:"/_next/static/chunks/2u0ba-d7wjgq8.js"
+e:"/_next/static/chunks/2e2dxq4_qewua.js"
+f:"/_next/static/chunks/23dl52t9gi2uj.js"
+10:"/_next/static/chunks/3bnpw52a07f8-.js"
+11:I[64093,["$3","$4","$5","$6","$d","$e","$f","$10"],"default"]
+12:I[97367,["$3","$4","$5","$6"],"OutletBoundary"]
+13:"$Sreact.suspense"
+16:"ViewportBoundary"
+17:I[97367,["$3","$4","$5","$6"],"$16"]
+18:"MetadataBoundary"
+19:I[97367,["$3","$4","$5","$6"],"$18"]
+1a:I[27201,["$3","$4","$5","$6"],"IconMark"]
+a:X
+a:C
+b:X
+c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","div",null,{"className":"mx-auto max-w-2xl px-4 py-10 sm:px-6 sm:py-12 md:py-16","children":[["$","header",null,{"className":"mb-8 sm:mb-10 md:mb-12 max-w-3xl text-left","children":[["$","p",null,{"className":"mb-3 font-mono text-[10px] uppercase tracking-[0.22em] text-ink/40 sm:text-[11px] sm:tracking-[0.28em]","children":"Quote"}],["$","h1",null,{"className":"text-[1.85rem] font-medium leading-tight tracking-[-0.02em] text-ink sm:text-4xl md:text-5xl","children":"Get a free quote"}],["$","p",null,{"className":"mt-3 text-sm leading-relaxed text-ink/55 md:text-base","children":"Send photos of your cards and tell us what you'd like fixed. We usually reply within 1 day."}]]}],["$","p",null,{"className":"-mt-4 mb-8 flex items-start gap-2 text-sm leading-relaxed text-ink/55 sm:-mt-5 sm:mb-10 md:-mt-7 md:mb-12","children":[["$","svg",null,{"viewBox":"0 0 24 24","fill":"currentColor","aria-hidden":"true","className":"mt-1 h-3.5 w-3.5 shrink-0 text-ink/70","children":["$","path",null,{"d":"M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm6.406-11.845a1.44 1.44 0 100 2.881 1.44 1.44 0 000-2.881z"}]}],["$","span",null,{"children":["Rather ask a question first? DM"," ",["$","a",null,{"href":"https://www.instagram.com/pokepatch.cards/","target":"_blank","rel":"noopener noreferrer","className":"text-ink/90 underline decoration-ink/30 underline-offset-4 transition hover:text-ink hover:decoration-ink/60","children":"@pokepatch.cards"}]," ","on Instagram."]}]]}],["$","$L11",null,{}]]}],[["$","script","script-0",{"src":"/_next/static/chunks/2u0ba-d7wjgq8.js","async":true}],["$","script","script-1",{"src":"/_next/static/chunks/2e2dxq4_qewua.js","async":true}],["$","script","script-2",{"src":"/_next/static/chunks/23dl52t9gi2uj.js","async":true}],["$","script","script-3",{"src":"/_next/static/chunks/3bnpw52a07f8-.js","async":true}]],["$","$L12",null,{"children":["$","$13",null,{"name":"Next.MetadataOutlet","children":"$@14"}]}]]}],"p":"$@15","v":null,"s":"$b"}}]]
+1:[["children",{"s":"quote","h":64,"d":{"r":["$","$2","c",{"children":[null,["$","$L7",null,{"parallelRouterKey":"children","template":["$","$L8",null,{}]}]]}],"p":"$@9","v":"$a","s":"$b"},"c":"$Qc"}]]
+0:{"t":{"t":{"s":"","h":16,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L17",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1"}]]}],["$","$L19",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$13",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Get Free Quote — PokePatch"}],["$","meta","1",{"name":"description","content":"Send photos of your damaged trading cards and get a restoration quote within 1 day. Local Bay Area drop-off or nationwide mail-in."}],["$","meta","2",{"property":"og:title","content":"PokePatch Card Restorations"}],["$","meta","3",{"property":"og:description","content":"Careful trading card restorations. Surface cleaning, edge repair, crease flattening, and full restorations. Bay Area drop-off or US mail-in."}],["$","meta","4",{"property":"og:url","content":"https://pokepatch.cards/"}],["$","meta","5",{"property":"og:site_name","content":"PokePatch Card Restorations"}],["$","meta","6",{"property":"og:image","content":"https://pokepatch.cards/opengraph-image.png"}],["$","meta","7",{"property":"og:image:width","content":"1200"}],["$","meta","8",{"property":"og:image:height","content":"630"}],["$","meta","9",{"property":"og:image:alt","content":"PokePatch Card Restorations"}],["$","meta","10",{"property":"og:type","content":"website"}],["$","meta","11",{"name":"twitter:card","content":"summary_large_image"}],["$","meta","12",{"name":"twitter:title","content":"PokePatch Card Restorations"}],["$","meta","13",{"name":"twitter:description","content":"Careful trading card restorations. Surface cleaning, edge repair, crease flattening, and full restorations. Bay Area drop-off or US mail-in."}],["$","meta","14",{"name":"twitter:image","content":"https://pokepatch.cards/opengraph-image.png"}],["$","link","15",{"rel":"icon","href":"/favicon.ico?favicon.350jfjixmnvit.ico","sizes":"48x48","type":"image/x-icon"}],["$","link","16",{"rel":"apple-touch-icon","href":"/apple-icon.png?apple-icon.3a7go2m53e91m.png","sizes":"180x180","type":"image/png"}],["$","$L1a","17",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1b","v":null,"s":"$b"}},"a":"$@1c","u":"$@1d","b":"rl9vvugMjYu9d5XGlfZsc"}
+14:null
+1d:true
+b:300
+b:C
+1c:0
+9:"$undefined"
+1b:"$undefined"
+15:"$undefined"
