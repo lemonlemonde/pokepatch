@@ -1,6 +1,6 @@
 /**
  * Edge-function mirror of the pricing constants in src/lib/servicePricing.js.
- * Edit that file first, then keep keys / titles / list prices / HV tiers in
+ * Edit that file first, then keep keys / titles / list prices / HV rate in
  * sync here. Only what the Discord quote flow needs is mirrored.
  */
 
@@ -57,44 +57,26 @@ export function servicePriceDisplay(service: QuoteService): string {
   return `$${service.listPrice}${service.priceSuffix ?? ""}`;
 }
 
-/**
- * High-value surcharge tiers from Raw NM market value.
- * Highest matching tier wins; values below the first tier are 0%.
- */
-export const HV_SURCHARGE_TIERS = [
-  { minValue: 200, maxExclusive: 500 as number | null, percent: 4 },
-  { minValue: 500, maxExclusive: null as number | null, percent: 8 },
-];
+/** Flat HV fee: this % of Raw NM market value on every card. */
+export const HV_SURCHARGE_PERCENT = 10;
 
-export const HV_TIER_RANGES_LABEL = HV_SURCHARGE_TIERS.map((tier) => {
-  const range =
-    tier.maxExclusive != null
-      ? `$${tier.minValue}–$${tier.maxExclusive - 1}`
-      : `$${tier.minValue}+`;
-  return `${range} → ${tier.percent}%`;
-}).join(", ");
+export const HV_TIER_RANGES_LABEL = `${HV_SURCHARGE_PERCENT}% of market value on every card`;
 
 export function hvPercentFromMarketValue(marketValue: unknown): number {
+  if (marketValue == null || marketValue === "") return 0;
   const value = Number(marketValue);
-  if (!Number.isFinite(value)) return 0;
-  let percent = 0;
-  for (const tier of HV_SURCHARGE_TIERS) {
-    if (
-      value >= tier.minValue &&
-      (tier.maxExclusive == null || value < tier.maxExclusive)
-    ) {
-      percent = tier.percent;
-    }
-  }
-  return percent;
+  if (!Number.isFinite(value) || value < 0) return 0;
+  return HV_SURCHARGE_PERCENT;
 }
 
-/** Dollar HV from market value using tier percent; null when 0% or invalid. */
+/** Dollar HV from market value using the flat percent; null when 0% or $0. */
 export function hvSurchargeFromMarketValue(marketValue: unknown): number | null {
   const value = Number(marketValue);
-  const percent = hvPercentFromMarketValue(value);
+  const percent = hvPercentFromMarketValue(marketValue);
   if (!Number.isFinite(value) || value < 0 || percent <= 0) return null;
-  return Math.round(value * (percent / 100) * 100) / 100;
+  const amount = Math.round(value * (percent / 100) * 100) / 100;
+  if (amount <= 0) return null;
+  return amount;
 }
 
 export function formatMoney(amount: unknown): string {
@@ -241,7 +223,7 @@ export function storedCardHvAmount(stored: unknown, cardId: string): number {
 }
 
 /**
- * Replace one card's HV row from its market value (tier %), returning the
+ * Replace one card's HV row from its market value (flat %), returning the
  * payload to store — or null when nothing is left to store.
  */
 export function withCardHvFromMarket(

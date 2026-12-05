@@ -132,7 +132,7 @@ function quoteModal(params: {
           "Market value (Raw NM, $)",
           textInput({
             customId: FIELD.MARKET,
-            placeholder: "e.g. 350 — leave blank if under $200",
+            placeholder: "e.g. 350",
             value: moneyPrefill(card.market_value_raw_nm),
             maxLength: 12,
           }),

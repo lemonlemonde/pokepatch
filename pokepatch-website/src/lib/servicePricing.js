@@ -4,7 +4,7 @@
  * Per-card list rates and high-value surcharges all live here.
  * Homepage marketing cards, admin quote defaults, HV auto-fill, and receipt math
  * read from these constants — update prices here only, then mirror keys /
- * titles / list prices / HV tiers in supabase/functions/_shared/servicePricing.ts
+ * titles / list prices / HV rate in supabase/functions/_shared/servicePricing.ts
  * (Discord quote flow). PSA ready sleeve fee lives in src/lib/psaReady.js.
  */
 
@@ -292,26 +292,11 @@ export function syncDraftPriorityQuote(draft) {
   };
 }
 
-/**
- * High-value surcharge tiers from Raw NM market value.
- * Highest matching tier wins; values below the first tier are 0%.
- */
-export const HV_SURCHARGE_TIERS = [
-  { minValue: 200, maxExclusive: 500, percent: 4 },
-  { minValue: 500, maxExclusive: null, percent: 8 },
-];
+/** Flat HV fee: this % of Raw NM market value on every card. */
+export const HV_SURCHARGE_PERCENT = 10;
 
-function formatHvTierLabel(tier) {
-  if (tier.maxExclusive != null) {
-    return `$${tier.minValue}–$${tier.maxExclusive - 1}`;
-  }
-  return `$${tier.minValue}+`;
-}
-
-/** Short admin/customer hint for default HV market-value tiers. */
-export const HV_TIER_RANGES_LABEL = HV_SURCHARGE_TIERS.map(
-  (tier) => `${formatHvTierLabel(tier)} → ${tier.percent}%`
-).join(", ");
+/** Short admin/customer hint for the HV market-value fee. */
+export const HV_TIER_RANGES_LABEL = `${HV_SURCHARGE_PERCENT}% of market value on every card`;
 
 function serviceByKey(key) {
   return QUOTE_SERVICES.find((service) => service.key === key) ?? null;
@@ -446,12 +431,9 @@ export function marketingExtras() {
 export function marketingHighValue() {
   return {
     title: "High-Value Handling",
-    features: ["Extra fee on higher-value cards, based on market price"],
-    bulk: HV_SURCHARGE_TIERS.map((tier) => ({
-      label: formatHvTierLabel(tier),
-      value: `+${tier.percent}%`,
-    })),
-    bulkLabel: "Fee by card value",
+    features: ["Fee on every card, based on market price"],
+    bulk: [{ label: "Every card", value: `+${HV_SURCHARGE_PERCENT}%` }],
+    bulkLabel: "Fee",
   };
 }
 
@@ -475,27 +457,21 @@ export function highValueSurchargeFromValue(cardValue, percent) {
   return Math.round(value * (pct / 100) * 100) / 100;
 }
 
-/** HV surcharge % from Raw NM market value; 0 when below the first tier. */
+/** HV surcharge % from Raw NM market value; 0 when empty or invalid. */
 export function hvPercentFromMarketValue(marketValue) {
+  if (marketValue == null || marketValue === "") return 0;
   const value = Number(marketValue);
-  if (!Number.isFinite(value)) return 0;
-  let percent = 0;
-  for (const tier of HV_SURCHARGE_TIERS) {
-    if (
-      value >= tier.minValue &&
-      (tier.maxExclusive == null || value < tier.maxExclusive)
-    ) {
-      percent = tier.percent;
-    }
-  }
-  return percent;
+  if (!Number.isFinite(value) || value < 0) return 0;
+  return HV_SURCHARGE_PERCENT;
 }
 
-/** Dollar HV from market value using tier percent; null when 0% or invalid. */
+/** Dollar HV from market value using the flat percent; null when 0% or $0. */
 export function hvSurchargeFromMarketValue(marketValue) {
   const percent = hvPercentFromMarketValue(marketValue);
   if (percent <= 0) return null;
-  return highValueSurchargeFromValue(marketValue, percent);
+  const amount = highValueSurchargeFromValue(marketValue, percent);
+  if (amount == null || amount <= 0) return null;
+  return amount;
 }
 
 export function formatMoney(amount) {
