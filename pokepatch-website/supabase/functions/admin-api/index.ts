@@ -653,11 +653,41 @@ type ListCardRow = {
   id: string;
   order_id: string;
   status: string | null;
+  sort_order?: number | null;
   is_priority?: boolean | null;
   queue_speed?: string | null;
   is_psa_ready?: boolean | null;
   market_value_raw_nm?: number | string | null;
+  tcg_card_id?: string | null;
+  catalog_image_url?: string | null;
 };
+
+function catalogImageUrlForCard(card: {
+  catalog_image_url?: string | null;
+  tcg_card_id?: string | null;
+}): string {
+  const stored = String(card.catalog_image_url ?? "").trim();
+  if (stored) return stored;
+  const tcgId = String(card.tcg_card_id ?? "").trim();
+  return tcgId ? tcgCardImageSmallUrl(tcgId) : "";
+}
+
+/** First non-canceled card in quote order — published queue art, not a customer photo. */
+function firstActiveCardCatalogUrl(cards: ListCardRow[]): string {
+  const sorted = [...cards].sort((a, b) => {
+    const ao = Number(a.sort_order);
+    const bo = Number(b.sort_order);
+    if (Number.isFinite(ao) && Number.isFinite(bo) && ao !== bo) return ao - bo;
+    return String(a.id).localeCompare(String(b.id));
+  });
+  for (const card of sorted) {
+    const status = String(card.status ?? "").trim().toLowerCase();
+    if (status === "canceled" || status === "cancelled") continue;
+    const url = catalogImageUrlForCard(card);
+    if (url) return url;
+  }
+  return "";
+}
 
 function listOrderMarketValueTotal(cards: ListCardRow[]): number {
   let sum = 0;
@@ -696,7 +726,7 @@ async function fetchListCards(
       supabase
         .from("cards")
         .select(
-          "id, order_id, status, is_priority, queue_speed, is_psa_ready, market_value_raw_nm"
+          "id, order_id, status, sort_order, is_priority, queue_speed, is_psa_ready, market_value_raw_nm, tcg_card_id, catalog_image_url"
         )
         .in("order_id", chunk)
     );
@@ -704,7 +734,13 @@ async function fetchListCards(
     const message = `${(err as { message?: string })?.message ?? ""} ${
       (err as { details?: string })?.details ?? ""
     } ${(err as { code?: string })?.code ?? ""}`;
-    if (!/is_priority|queue_speed|is_psa_ready|42703/i.test(message)) throw err;
+    if (
+      !/is_priority|queue_speed|is_psa_ready|sort_order|tcg_card_id|catalog_image_url|42703/i.test(
+        message
+      )
+    ) {
+      throw err;
+    }
     const rows = await mapInChunks<ListCardRow>(orderIds, (chunk) =>
       supabase
         .from("cards")
@@ -858,15 +894,27 @@ async function fetchOrderListSummary(supabase: ReturnType<typeof getServiceClien
     quoteItemsByOrder.set(item.order_id, list);
   }
 
-  // Kanban needs one customer thumb per order — not every image row.
-  const cardIds = cards.map((c) => c.id);
+  // Non-pending kanban tiles use published card art. Pending (and anything
+  // without catalog art) still uses one customer photo.
+  const catalogUrlByOrder = new Map<string, string>();
+  for (const order of orders) {
+    if (String(order.status ?? "") === "pending") continue;
+    const url = firstActiveCardCatalogUrl(
+      cardsByOrder.get(order.id as string) ?? []
+    );
+    if (url) catalogUrlByOrder.set(order.id as string, url);
+  }
+
+  const cardIdsForCustomerThumb = cards
+    .filter((card) => !catalogUrlByOrder.has(card.order_id))
+    .map((card) => card.id);
   const previewPathsByOrder = new Map<string, string[]>();
-  if (cardIds.length > 0) {
+  if (cardIdsForCustomerThumb.length > 0) {
     const customerImages = await mapInChunks<{
       id: number;
       card_id: string;
       storage_path: string;
-    }>(cardIds, (chunk) =>
+    }>(cardIdsForCustomerThumb, (chunk) =>
       supabase
         .from("card_images")
         .select("id, card_id, storage_path")
@@ -892,13 +940,15 @@ async function fetchOrderListSummary(supabase: ReturnType<typeof getServiceClien
 
   return orders.map((order) => {
     const orderId = order.id as string;
-    const paths = previewPathsByOrder.get(orderId) ?? [];
-    const preview = paths
-      .map((path) => {
-        const url = signedMap.get(path);
-        return url ? { path, url } : null;
-      })
-      .filter((row): row is { path: string; url: string } => Boolean(row));
+    const catalogUrl = catalogUrlByOrder.get(orderId) ?? "";
+    const customerPreview = catalogUrl
+      ? []
+      : (previewPathsByOrder.get(orderId) ?? [])
+          .map((path) => {
+            const url = signedMap.get(path);
+            return url ? { path, url } : null;
+          })
+          .filter((row): row is { path: string; url: string } => Boolean(row));
     const orderCards = cardsByOrder.get(orderId) ?? [];
     const named = withAccountName(order, emailToUserId, namesByUserId);
     const contractFlags = contractFlagsByOrder.get(orderId);
@@ -922,8 +972,10 @@ async function fetchOrderListSummary(supabase: ReturnType<typeof getServiceClien
       card_count: countByOrder.get(orderId) ?? 0,
       cards_completed: completedCountByOrder.get(orderId) ?? 0,
       queue_position: queuePositionById.get(orderId) ?? null,
-      preview_paths: preview.map((row) => row.path),
-      preview_urls: preview.map((row) => row.url),
+      preview_paths: catalogUrl ? [] : customerPreview.map((row) => row.path),
+      preview_urls: catalogUrl
+        ? [catalogUrl]
+        : customerPreview.map((row) => row.url),
       quote_total: listOrderEarnedTotal(
         order as Record<string, unknown>,
         orderCards,

@@ -67,13 +67,15 @@ export function ExpandPanel({
 
   return (
     <div
-      className={`grid transition-[grid-template-rows] ${REVEAL_EASE} ${
+      className={`grid min-w-0 transition-[grid-template-rows] ${REVEAL_EASE} ${
         open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
       } ${className}`}
       style={{ transitionDuration: `${durationMs}ms` }}
     >
-      <div className="overflow-hidden" inert={!open || undefined}>
-        <div className={innerClassName}>{rendered ? children : null}</div>
+      <div className="min-w-0 overflow-hidden" inert={!open || undefined}>
+        <div className={`min-w-0 ${innerClassName}`}>
+          {rendered ? children : null}
+        </div>
       </div>
     </div>
   );

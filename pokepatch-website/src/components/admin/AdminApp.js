@@ -73,6 +73,7 @@ import {
   tracksOrderContract,
 } from "@/lib/orderStatus";
 import { formatMoney, orderEarnedTotalFromStored } from "@/lib/servicePricing";
+import { firstActiveCardCatalogImageUrl } from "@/lib/tcgCardImage";
 import {
   advanceQueueRotation,
   defaultQueueRotation,
@@ -126,10 +127,15 @@ function tabFromPathname(pathname) {
   return match?.id ?? "orders";
 }
 
-function previewUrlsFromOrder(order) {
+function customerPreviewFromOrder(order) {
   // List rows ship signed preview_urls from the board summary API.
   if (Array.isArray(order.preview_urls) && order.preview_urls.length > 0) {
-    return order.preview_urls.filter(Boolean);
+    return {
+      urls: order.preview_urls.filter(Boolean),
+      paths: Array.isArray(order.preview_paths)
+        ? order.preview_paths.filter(Boolean)
+        : [],
+    };
   }
   // Detail get/create payloads nest thumbs under cards[].images instead.
   const urls = [];
@@ -139,10 +145,28 @@ function previewUrlsFromOrder(order) {
       if (image.signed_thumb_url || image.signed_url) {
         urls.push(image.signed_thumb_url || image.signed_url);
       }
-      if (urls.length >= 1) return urls;
+      if (urls.length >= 1) return { urls, paths: [] };
     }
   }
-  return urls;
+  return { urls, paths: [] };
+}
+
+/** Pending: customer photo. Other tabs: published art for the first card. */
+function kanbanPreviewFromOrder(order) {
+  if (!isPendingOrderStatus(order.status)) {
+    const catalog = firstActiveCardCatalogImageUrl(order.cards);
+    if (catalog) return { urls: [catalog], paths: [] };
+    // List rows don't nest cards; the board API already chose the catalog URL.
+    if (Array.isArray(order.preview_urls) && order.preview_urls.length > 0) {
+      return {
+        urls: order.preview_urls.filter(Boolean),
+        paths: Array.isArray(order.preview_paths)
+          ? order.preview_paths.filter(Boolean)
+          : [],
+      };
+    }
+  }
+  return customerPreviewFromOrder(order);
 }
 
 function orderAmount(order) {
@@ -191,6 +215,7 @@ function orderToKanbanSummary(order) {
       : detailCards
         ? detailCards.filter((card) => card.status === "completed").length
         : null;
+  const preview = kanbanPreviewFromOrder(order);
   return {
     id: order.id,
     display_id: order.display_id,
@@ -214,10 +239,8 @@ function orderToKanbanSummary(order) {
       isPriority: order.is_priority,
     }),
     queue_position: order.queue_position ?? null,
-    preview_urls: previewUrlsFromOrder(order),
-    preview_paths: Array.isArray(order.preview_paths)
-      ? order.preview_paths.filter(Boolean)
-      : [],
+    preview_urls: preview.urls,
+    preview_paths: preview.paths,
     quote_total: orderAmount(order),
     market_value_total: orderMarketValue(order),
     contract_signed: Boolean(order.contract_signed),

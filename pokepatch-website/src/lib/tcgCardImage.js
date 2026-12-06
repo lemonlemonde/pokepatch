@@ -41,6 +41,24 @@ export function orderCardCatalogImageUrl(card) {
   return tcgId ? tcgCardImageUrl({ id: tcgId }) : "";
 }
 
+/** First non-canceled card in quote order, or "" when none has published art. */
+export function firstActiveCardCatalogImageUrl(cards) {
+  const list = Array.isArray(cards) ? [...cards] : [];
+  list.sort((a, b) => {
+    const ao = Number(a?.sort_order);
+    const bo = Number(b?.sort_order);
+    if (Number.isFinite(ao) && Number.isFinite(bo) && ao !== bo) return ao - bo;
+    return String(a?.id ?? "").localeCompare(String(b?.id ?? ""));
+  });
+  for (const card of list) {
+    const status = String(card?.status ?? "").trim().toLowerCase();
+    if (status === "canceled" || status === "cancelled") continue;
+    const url = orderCardCatalogImageUrl(card);
+    if (url) return url;
+  }
+  return "";
+}
+
 function extensionForType(mimeType) {
   if (mimeType === "image/jpeg") return "jpg";
   if (mimeType === "image/webp") return "webp";
