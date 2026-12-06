@@ -137,7 +137,6 @@ export default function OrderSaveChangesDialog({
   const fromStatus = normalizeOrderStatus(beforePayload?.order?.status);
   const toStatus = normalizeOrderStatus(afterPayload?.order?.status);
   const pendingToCanceled = fromStatus === "pending" && toStatus === "canceled";
-  const orderStatusChanged = fromStatus !== toStatus;
   const isKanbanMove = variant === "move";
   const extraNotifyChangelog = useMemo(() => {
     // Kanban drag is the one path that may skip the auto status email, so
@@ -308,12 +307,6 @@ export default function OrderSaveChangesDialog({
               on save. You&apos;ll stay on this order with the remaining cards.
             </p>
           ) : null}
-          {orderStatusChanged && !pendingToCanceled && canNotify && !isKanbanMove ? (
-            <p className="mt-3 text-xs text-ink/55">
-              The customer is emailed automatically when the order status
-              changes. Use notify only for extra notes or quote updates.
-            </p>
-          ) : null}
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
@@ -341,11 +334,6 @@ export default function OrderSaveChangesDialog({
                 <span className="block text-sm font-semibold text-ink">
                   {onlyLabel}
                 </span>
-                {forceNotify ? (
-                  <span className="mt-0.5 block text-xs text-ink/50">
-                    Canceling a pending quote emails the customer.
-                  </span>
-                ) : null}
               </span>
             </label>
             <label
@@ -411,7 +399,6 @@ export default function OrderSaveChangesDialog({
                   onChange={(event) => setNote(event.target.value)}
                   rows={3}
                   disabled={saving}
-                  placeholder="Optional message to the customer…"
                   className={fieldClassName()}
                 />
               </label>
