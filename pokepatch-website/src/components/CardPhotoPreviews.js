@@ -315,18 +315,7 @@ export function AdminOrderCardPhotoGroups({
     ? toLightboxMedia(lightboxItem, title)
     : null;
 
-  if (totalCount === 0) {
-    return (
-      <div
-        className={`rounded-xl bg-night/25 px-3 py-3 ring-1 ring-ink/10 ${className}`.trim()}
-      >
-        <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink/45">
-          {title}
-        </p>
-        <p className="mt-1.5 text-xs text-ink/45">No photos yet.</p>
-      </div>
-    );
-  }
+  if (totalCount === 0) return null;
 
   const shownCount = Math.min(
     totalCount,
@@ -376,11 +365,6 @@ export function AdminOrderCardPhotoGroups({
               onRemove={canRemove ? handleRemove : undefined}
               onOpenItem={openLightbox}
             />
-            {pendingItems.length > 0 ? (
-              <p className="text-[11px] text-ink/45">
-                Unsaved photos upload when you save.
-              </p>
-            ) : null}
           </div>
           <button
             type="button"

@@ -5,12 +5,9 @@ import { AdminOrderCardPhotoGroups } from "@/components/CardPhotoPreviews";
 import {
   QUOTE_SERVICES,
   SERVICE_KEYS,
-  CARD_WHITENING_WARNING,
-  HV_TIER_RANGES_LABEL,
   defaultBaseAmount,
   defaultServiceLabel,
   formatMoney,
-  isWhiteningServiceKey,
   quoteCardHvAmount,
   serviceAccent,
   serviceAccentChipClass,
@@ -539,15 +536,6 @@ export default function CardDetailSection({
             placeholder="Custom service name"
           />
         ) : null}
-        {isWhiteningServiceKey(item.service_key) ? (
-          <p
-            className="rounded-lg border border-ink/25 bg-ink/10 px-3 py-2 text-xs leading-relaxed text-ink/75"
-            role="note"
-          >
-            <span className="font-semibold text-ink">Note. </span>
-            {CARD_WHITENING_WARNING}
-          </p>
-        ) : null}
       </div>
     );
   }
@@ -586,19 +574,13 @@ export default function CardDetailSection({
                 <span className="text-sm text-ink/45"> · {cardSet}</span>
               ) : null}
             </span>
-            {showCommerce ? (
-              customerDamageTags.length > 0 ? (
-                <span className="mt-1 flex flex-wrap gap-1">
-                  <DamageTagChips
-                    tags={customerDamageTags}
-                    className="rounded border border-ink/12 bg-ink/[0.04] px-1.5 py-0.5 text-[10px] font-semibold text-ink/70"
-                  />
-                </span>
-              ) : (
-                <span className="mt-1 block text-[11px] font-medium text-ink/40">
-                  No damage tags
-                </span>
-              )
+            {showCommerce && customerDamageTags.length > 0 ? (
+              <span className="mt-1 flex flex-wrap gap-1">
+                <DamageTagChips
+                  tags={customerDamageTags}
+                  className="rounded border border-ink/12 bg-ink/[0.04] px-1.5 py-0.5 text-[10px] font-semibold text-ink/70"
+                />
+              </span>
             ) : null}
           </span>
           {showCommerce && subtotal > 0 ? (
@@ -730,7 +712,6 @@ export default function CardDetailSection({
                 onChange={(event) =>
                   updateCard({ admin_note: event.target.value })
                 }
-                placeholder="Optional note about this card…"
               />
 
               <div>
@@ -889,9 +870,6 @@ export default function CardDetailSection({
                     </span>
                   ) : null}
                 </div>
-                <p className="mt-1.5 text-[11px] text-ink/35">
-                  {HV_TIER_RANGES_LABEL}
-                </p>
               </div>
             </>
           ) : null}

@@ -279,12 +279,6 @@ export default function QueueCatalogDialog({
           >
             {title}
           </h2>
-          {!publishOnly ? (
-            <p className="mt-1 text-sm text-ink/55">
-              Each card needs a name, set, and thumbnail before it can enter To
-              do.
-            </p>
-          ) : null}
         </div>
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
@@ -393,7 +387,6 @@ export default function QueueCatalogDialog({
                             })
                           }
                           className="w-full rounded-lg border border-ink/15 bg-cream px-3 py-2 text-sm text-ink outline-none transition focus:border-ink/40"
-                          placeholder="Required"
                         />
                       </label>
                       <label className="block space-y-1">
@@ -411,7 +404,6 @@ export default function QueueCatalogDialog({
                             })
                           }
                           className="w-full rounded-lg border border-ink/15 bg-cream px-3 py-2 text-sm text-ink outline-none transition focus:border-ink/40"
-                          placeholder="Required"
                         />
                       </label>
                     </div>

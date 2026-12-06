@@ -354,7 +354,6 @@ export function OrderPanel() {
           value={draft.general_notes}
           disabled={saving}
           onChange={(event) => updateDraft({ general_notes: event.target.value })}
-          placeholder="Optional note about the whole order…"
         />
       </div>
     </Panel>
