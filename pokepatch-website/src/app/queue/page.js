@@ -21,9 +21,7 @@ import { fetchPublicQueue } from "@/lib/publicQueue";
 import { supabase } from "@/lib/supabaseClient";
 
 const REFRESH_MS = 60_000;
-const PREVIEW_THUMBS = 5;
-const H_SCROLL =
-  "overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+const H_SCROLL = "min-w-0 overflow-x-auto overscroll-x-contain";
 
 function formatUpdatedAt(date) {
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) return null;
@@ -205,7 +203,7 @@ function InProgressStrip({
   const panelId = "queue-in-progress-detail";
 
   return (
-    <div>
+    <div className="min-w-0">
       <ul className={`flex gap-2.5 pb-1 sm:gap-3 ${H_SCROLL}`}>
         {orders.map((order) => {
           const open = openId === order.display_id;
@@ -254,7 +252,7 @@ function InProgressStrip({
       <ExpandPanel open={selected != null}>
         <div
           id={panelId}
-          className={`mt-3 rounded-lg border p-3 sm:p-4 ${
+          className={`mt-3 min-w-0 rounded-lg border p-3 sm:p-4 ${
             selected && mineIds.has(selected.display_id)
               ? "border-peach/40 bg-peach/[0.05]"
               : "border-ink/10 bg-ink/[0.02]"
@@ -275,8 +273,6 @@ function InProgressStrip({
 /** Waiting order: tiny square thumbs in the bar; expands for art + damage. */
 function QueueRow({ order, laneTitle, open, onToggle, rowRef, mine }) {
   const panelId = `queue-order-${order.display_id}`;
-  const preview = order.cards.slice(0, PREVIEW_THUMBS);
-  const overflow = order.cards.length - preview.length;
 
   return (
     <li
@@ -295,13 +291,13 @@ function QueueRow({ order, laneTitle, open, onToggle, rowRef, mine }) {
           {order.lane_position}
         </span>
 
-        <span className="min-w-0 flex-1">
+        <span className="min-w-0 flex-1 overflow-hidden">
           {mine ? <YourOrderLabel className="mb-1 block" /> : null}
-          {preview.length === 0 ? (
+          {order.cards.length === 0 ? (
             <span className="text-xs text-ink/45">No cards</span>
           ) : (
             <span className="flex items-center gap-1">
-              {preview.map((card, index) => (
+              {order.cards.map((card, index) => (
                 <span
                   key={`${card.card_name}-${card.set_name}-${index}`}
                   className="h-7 w-7 shrink-0 overflow-hidden rounded-[3px] bg-night/40 ring-1 ring-ink/10"
@@ -318,11 +314,6 @@ function QueueRow({ order, laneTitle, open, onToggle, rowRef, mine }) {
                   ) : null}
                 </span>
               ))}
-              {overflow > 0 ? (
-                <span className="pl-0.5 font-mono text-[10px] tabular-nums text-ink/40">
-                  +{overflow}
-                </span>
-              ) : null}
             </span>
           )}
         </span>
@@ -568,8 +559,8 @@ function QueuePageInner() {
           </button>
         </div>
       ) : (
-        <div className="space-y-10 sm:space-y-12">
-          <section aria-label="In progress">
+        <div className="min-w-0 space-y-10 sm:space-y-12">
+          <section aria-label="In progress" className="min-w-0">
             <LaneLabel live trailing={inProgress.length}>
               In progress
             </LaneLabel>
