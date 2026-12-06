@@ -781,7 +781,7 @@ function KanbanCard({
             />
           ) : null}
           {cardCount > 1 && (
-            <span className="absolute inset-x-0 bottom-0 bg-night/75 py-px text-center text-[9px] font-bold leading-none text-cream">
+            <span className="absolute inset-x-0 bottom-0 bg-night/75 py-px text-center text-[9px] font-bold leading-none text-white">
               {cardCount}
             </span>
           )}
