@@ -57,7 +57,7 @@ export function servicePriceDisplay(service: QuoteService): string {
   return `$${service.listPrice}${service.priceSuffix ?? ""}`;
 }
 
-/** Flat HV fee: this % of Raw NM market value on every card. */
+/** Flat HV fee: this % of Raw NM market value on every card (Pending quotes). */
 export const HV_SURCHARGE_PERCENT = 10;
 
 export const HV_TIER_RANGES_LABEL = `${HV_SURCHARGE_PERCENT}% of market value on every card`;
@@ -225,6 +225,7 @@ export function storedCardHvAmount(stored: unknown, cardId: string): number {
 /**
  * Replace one card's HV row from its market value (flat %), returning the
  * payload to store — or null when nothing is left to store.
+ * Callers must only use this for pending quotes; later columns keep stored HV.
  */
 export function withCardHvFromMarket(
   stored: unknown,

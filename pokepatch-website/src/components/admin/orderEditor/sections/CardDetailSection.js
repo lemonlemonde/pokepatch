@@ -50,6 +50,7 @@ import {
   emptyQuoteItem,
   moneyFieldToPayload,
   newClientId,
+  orderDerivesHvFromMarket,
   quoteItemBelongsToCard,
   quoteItemHasService,
   quoteItemIsReady,
@@ -244,7 +245,10 @@ export default function CardDetailSection({
           set_name: nextCard.set_name ?? "",
         }));
       }
-      if ("market_value_raw_nm" in patch) {
+      if (
+        "market_value_raw_nm" in patch &&
+        orderDerivesHvFromMarket(draft.status)
+      ) {
         const marketValue = moneyFieldToPayload(patch.market_value_raw_nm);
         quote_card_hv = applyCardHvFromMarket(
           { ...(draft.quote_card_hv ?? {}), ...quote_card_hv },

@@ -31,6 +31,7 @@ import {
   psaReadyFeeFromCards,
   psaReadyFeeRows,
 } from "@/lib/psaReady";
+import { isPendingOrderStatus } from "@/lib/orderStatus";
 
 export const SERVICE_KEYS = {
   SURFACE: "surface_restoration",
@@ -292,11 +293,20 @@ export function syncDraftPriorityQuote(draft) {
   };
 }
 
-/** Flat HV fee: this % of Raw NM market value on every card. */
+/** Flat HV fee: this % of Raw NM market value on every card (Pending quotes). */
 export const HV_SURCHARGE_PERCENT = 10;
 
 /** Short admin/customer hint for the HV market-value fee. */
 export const HV_TIER_RANGES_LABEL = `${HV_SURCHARGE_PERCENT}% of market value on every card`;
+
+/** Orders that entered To do before this keep 4%/8% HV; later To-do keeps 10%. */
+const HV_FLAT_PERCENT_SINCE = "2026-12-05T04:22:00-08:00";
+
+/** Pre-flat HV: 4% at $200–499, 8% at $500+. */
+const LEGACY_HV_SURCHARGE_TIERS = [
+  { minValue: 200, maxExclusive: 500, percent: 4 },
+  { minValue: 500, maxExclusive: null, percent: 8 },
+];
 
 function serviceByKey(key) {
   return QUOTE_SERVICES.find((service) => service.key === key) ?? null;
@@ -457,7 +467,7 @@ export function highValueSurchargeFromValue(cardValue, percent) {
   return Math.round(value * (pct / 100) * 100) / 100;
 }
 
-/** HV surcharge % from Raw NM market value; 0 when empty or invalid. */
+/** HV surcharge % from Raw NM market value; 0 when empty or invalid. Pending quotes only. */
 export function hvPercentFromMarketValue(marketValue) {
   if (marketValue == null || marketValue === "") return 0;
   const value = Number(marketValue);
@@ -472,6 +482,91 @@ export function hvSurchargeFromMarketValue(marketValue) {
   const amount = highValueSurchargeFromValue(marketValue, percent);
   if (amount == null || amount <= 0) return null;
   return amount;
+}
+
+/** HV % from the pre-flat $200 / $500 tiers; 0 when below $200. */
+function hvPercentFromLegacyMarketValue(marketValue) {
+  const value = Number(marketValue);
+  if (!Number.isFinite(value)) return 0;
+  let percent = 0;
+  for (const tier of LEGACY_HV_SURCHARGE_TIERS) {
+    if (
+      value >= tier.minValue &&
+      (tier.maxExclusive == null || value < tier.maxExclusive)
+    ) {
+      percent = tier.percent;
+    }
+  }
+  return percent;
+}
+
+function cardHvEntry(marketValue, percent) {
+  const amount = highValueSurchargeFromValue(marketValue, percent);
+  if (amount == null || amount <= 0) return null;
+  return {
+    percent: String(percent),
+    amount_dollars: String(amount),
+  };
+}
+
+/** Build card HV map from market values at the current flat %. Pending quotes only. */
+function quoteCardHvFromMarkets(cards) {
+  const out = {};
+  for (const card of cards ?? []) {
+    if (card?.id == null) continue;
+    const market = parseMoneyInput(card.market_value_raw_nm);
+    const entry = cardHvEntry(market, hvPercentFromMarketValue(market));
+    if (entry) out[String(card.id)] = entry;
+  }
+  return out;
+}
+
+/** True when this order entered To do after the 10% HV quote rule took effect. */
+function orderQuotedUnderFlatHv(order) {
+  const entered = order?.todo_entered_at;
+  if (!entered) return false;
+  const at = new Date(entered).getTime();
+  if (!Number.isFinite(at)) return false;
+  return at >= new Date(HV_FLAT_PERCENT_SINCE).getTime();
+}
+
+/**
+ * If a grandfathered (already past Pending) order was rewritten to 10%, put
+ * each flattened card back on the old $200 / $500 tiers from market value.
+ */
+function restoreGrandfatheredQuoteCardHv(storedHv, cards) {
+  const stored = storedHv ?? {};
+  const out = { ...stored };
+  for (const card of cards ?? []) {
+    if (card?.id == null) continue;
+    const id = String(card.id);
+    const percent = Number(stored[id]?.percent);
+    if (percent !== HV_SURCHARGE_PERCENT) continue;
+    const market = parseMoneyInput(card.market_value_raw_nm);
+    if (market == null) continue;
+    const entry = cardHvEntry(market, hvPercentFromLegacyMarketValue(market));
+    if (entry) out[id] = entry;
+    else delete out[id];
+  }
+  return out;
+}
+
+/**
+ * HV map for an order: 10% from market while Pending; stored (and restored
+ * legacy tiers) once the order has left the Pending column.
+ */
+export function quoteCardHvMapForOrder(order, cards) {
+  const list = cards ?? order?.cards ?? [];
+  const stored = unpackQuoteCardHv(order?.quote_bulk_counts);
+  if (isPendingOrderStatus(order?.status)) {
+    const derived = quoteCardHvFromMarkets(list);
+    if (Object.keys(derived).length === 0 && Object.keys(stored).length > 0) {
+      return stored;
+    }
+    return derived;
+  }
+  if (orderQuotedUnderFlatHv(order)) return stored;
+  return restoreGrandfatheredQuoteCardHv(stored, list);
 }
 
 export function formatMoney(amount) {
@@ -822,16 +917,20 @@ export function cardsWithQuoteHv(cards = [], cardHv = {}) {
 
 /**
  * Cards ready for QuoteReceipt / computeQuoteTotal from a stored order.
- * Attaches quote_bulk_counts.card_hv onto cards for any order status.
+ * Pending uses 10% from market; later columns keep stored HV (restoring
+ * pre-flat 4%/8% when a grandfathered order was rewritten to 10%).
  */
 export function quoteCardsFromStoredOrder(order) {
   if (!order) return [];
-  const cardHvMap = unpackQuoteCardHv(order.quote_bulk_counts);
+  const storedHv = unpackQuoteCardHv(order.quote_bulk_counts);
   const baseCards =
     Array.isArray(order.cards) && order.cards.length > 0
       ? order.cards
-      : Object.keys(cardHvMap).map((id) => ({ id }));
-  return cardsWithQuoteHv(baseCards, cardHvMap);
+      : Object.keys(storedHv).map((id) => ({ id }));
+  return cardsWithQuoteHv(
+    baseCards,
+    quoteCardHvMapForOrder(order, baseCards)
+  );
 }
 
 function legacyBulkEntry(value) {

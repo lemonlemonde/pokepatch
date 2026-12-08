@@ -254,15 +254,18 @@ export async function saveCardQuote(params: {
       : { id: row.id }
   );
 
+  const pending = String(order.status ?? "").trim().toLowerCase() === "pending";
   const { error } = await supabase.rpc("update_order", {
     p_order_id: order.id,
     p_order: {
       quote_items,
-      quote_bulk_counts: withCardHvFromMarket(
-        order.quote_bulk_counts,
-        String(card.id),
-        marketValue
-      ),
+      quote_bulk_counts: pending
+        ? withCardHvFromMarket(
+            order.quote_bulk_counts,
+            String(card.id),
+            marketValue
+          )
+        : order.quote_bulk_counts ?? null,
     },
     p_cards,
   });
