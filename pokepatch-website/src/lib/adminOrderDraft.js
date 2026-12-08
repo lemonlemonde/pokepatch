@@ -17,6 +17,7 @@ import {
   packAdminLedger,
   packQuoteAdjustments,
   parseMoneyInput,
+  quoteCardHvMapForOrder,
   syncDraftPriorityQuote,
   unpackAdminLedger,
   unpackQuoteAdjustments,
@@ -201,6 +202,11 @@ export function moneyFieldToPayload(value) {
   return parseMoneyInput(value);
 }
 
+/** 10% HV from market is only for quoting (Pending). Later columns keep stored HV. */
+export function orderDerivesHvFromMarket(status) {
+  return isPendingOrderStatus(status);
+}
+
 /** One card HV entry from market value (flat %); null when empty or $0. */
 function cardHvEntryFromMarket(marketValue) {
   const amount = hvSurchargeFromMarketValue(marketValue);
@@ -209,19 +215,6 @@ function cardHvEntryFromMarket(marketValue) {
     percent: String(hvPercentFromMarketValue(marketValue)),
     amount_dollars: String(amount),
   };
-}
-
-/** Build card HV map from market values only (flat %). */
-export function quoteCardHvFromMarkets(cards) {
-  const out = {};
-  for (const card of cards ?? []) {
-    if (card?.id == null) continue;
-    const entry = cardHvEntryFromMarket(
-      moneyFieldToPayload(card.market_value_raw_nm)
-    );
-    if (entry) out[String(card.id)] = entry;
-  }
-  return out;
 }
 
 export function applyCardHvFromMarket(quoteCardHv, cardId, marketValue) {
@@ -306,7 +299,7 @@ export function orderToDraft(order) {
       is_priority: true,
     }));
   }
-  const quote_card_hv = quoteCardHvFromMarkets(cards);
+  const quote_card_hv = quoteCardHvMapForOrder(order, cards);
 
   const firstName = (order.first_name ?? "").trim();
   const lastName = (order.last_name ?? "").trim();
