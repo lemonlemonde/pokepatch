@@ -1,5 +1,6 @@
 /**
- * Discord Interactions endpoint for **wooper** only (before/after photo upload).
+ * Discord Interactions endpoint for **wooper** only (before/after photo
+ * upload + Undo replace).
  *
  * Quote requests use a separate Discord app → `discord-interactions`.
  *
@@ -15,8 +16,10 @@ import {
 } from "../_shared/discord.ts";
 import {
   WOOPER_MODAL_PREFIX,
+  WOOPER_UNDO_PREFIX,
   handleWooperCommand,
   handleWooperModal,
+  handleWooperUndo,
 } from "./wooper.ts";
 
 declare const EdgeRuntime: {
@@ -40,6 +43,13 @@ Deno.serve(async (req) => {
       return await handleWooperCommand(interaction);
     }
     return ephemeralReply(`Unknown command \`${commandName}\`.`);
+  }
+
+  if (type === InteractionType.MESSAGE_COMPONENT) {
+    if (customId.startsWith(WOOPER_UNDO_PREFIX)) {
+      return handleWooperUndo(interaction, waitUntil);
+    }
+    return ephemeralReply("Unknown button.");
   }
 
   if (type === InteractionType.MODAL_SUBMIT) {

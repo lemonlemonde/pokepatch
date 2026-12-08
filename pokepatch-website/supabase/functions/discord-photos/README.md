@@ -22,7 +22,9 @@ Only Discord user IDs in `DISCORD_ADMIN_USER_IDS` may use wooper.
 
 **Side** is required: **Before** and **After** are both on the form — tap one. You cannot pick both.
 
-Up to **20 photos per side** per card. Files over 15MB are rejected. **Default is replace that side** (DB rows + storage). Check **Append** to keep existing photos and add the new ones after them (same 20-per-side cap). `after` is untouched when uploading `before` and vice versa.
+Up to **20 photos per side** per card. Files over 15MB are rejected. **Default is replace that side**. Check **Append** to keep existing photos and add the new ones after them (same 20-per-side cap). `after` is untouched when uploading `before` and vice versa.
+
+**Undo replace:** if you forget Append, the result message has **Undo replace**. That puts the previous photos back and removes the ones this upload added. Only the latest replace on that card + side can be undone. Undo expires after **7 days**. Append does not need undo.
 
 **Status + customer email** (customer orders only — not my-cards `#-1`):
 
