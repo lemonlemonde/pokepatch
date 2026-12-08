@@ -7,6 +7,9 @@
  * Also sweeps leftover clamperl scratch under `clamperl/` (always orphans —
  * that prefix is hop staging only).
  *
+ * Does NOT touch `wooper-pending/` (in-flight Discord uploads) or
+ * `wooper-undo/` (replaced photos kept for the Discord Undo button).
+ *
  * Does NOT touch the `gallery` bucket (public site media).
  *
  * Prerequisites: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
@@ -135,7 +138,12 @@ async function main() {
     collectReferencedPaths(),
   ]);
 
-  const orphans = files.filter((file) => !keep.has(file.path));
+  const orphans = files.filter(
+    (file) =>
+      !keep.has(file.path) &&
+      !file.path.startsWith("wooper-pending/") &&
+      !file.path.startsWith("wooper-undo/")
+  );
   const keepCount = files.length - orphans.length;
   const orphanBytes = orphans.reduce((sum, file) => sum + file.size, 0);
 

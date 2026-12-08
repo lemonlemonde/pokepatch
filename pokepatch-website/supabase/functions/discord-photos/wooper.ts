@@ -4,7 +4,8 @@
  * Flow: post images in chat → right-click message → Apps → wooper → modal
  * (before/after, order / card / optional append). Default is replace
  * that side's photos. Check **Append** to add the message's images after the
- * ones already on that side.
+ * ones already on that side. Replace keeps the old files for 7 days and
+ * puts an **Undo replace** button on the result.
  *
  * DB trigger flips card/order status on first after → completed (order →
  * ready when all active cards are done). Before photos are upload-only.
@@ -15,8 +16,11 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getServiceClient } from "../_shared/adminSession.ts";
 import {
+  ButtonStyle,
   CallbackType,
   EPHEMERAL,
+  actionRow,
+  button,
   checkboxGroup,
   collectModalFields,
   editOriginal,
@@ -43,14 +47,20 @@ import {
 } from "../_shared/ownerOrder.ts";
 
 const PENDING_PREFIX = "wooper-pending/";
+const UNDO_PREFIX = "wooper-undo/";
 const MAX_IMAGE_UPLOAD_BYTES = 15 * 1024 * 1024;
 /** Match admin MAX_ADMIN_PHOTOS_PER_CARD — per side (before or after). */
 const MAX_PHOTOS_PER_SIDE = 20;
 /** Cap auto-created slots on the owner portfolio so a typo can't flood cards. */
 const MAX_OWNER_CARD_INDEX = 100;
 const IMMUTABLE_CACHE_CONTROL = "604800";
+/** Replaced photos stay recoverable from the Discord result button. */
+const UNDO_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const WOOPER_MODAL_PREFIX = "wooper:";
+export const WOOPER_UNDO_PREFIX = "wooper-undo:";
 
 /** Replace/append on a side includes these legacy types in that group. */
 const SIDE_IMAGE_TYPES: Record<string, string[]> = {
@@ -106,6 +116,32 @@ type SidePhotoRow = {
   id: unknown;
   storage_path: unknown;
   sort_order?: unknown;
+  image_type?: unknown;
+};
+
+type UndoPhoto = {
+  image_type: string;
+  storage_path: string;
+  sort_order: number;
+};
+
+type UndoNewPhoto = {
+  id: number;
+  storage_path: string;
+};
+
+type UndoBatch = {
+  version: 1;
+  undoId: string;
+  createdAt: string;
+  expiresAt: string;
+  cardId: string;
+  side: string;
+  orderDisplayId: number;
+  cardIndex: number;
+  cardName: string;
+  oldPhotos: UndoPhoto[];
+  newPhotos: UndoNewPhoto[];
 };
 
 async function existingSidePhotos(
@@ -115,7 +151,7 @@ async function existingSidePhotos(
 ): Promise<SidePhotoRow[]> {
   const { data, error } = await supabase
     .from("card_images")
-    .select("id, storage_path, sort_order")
+    .select("id, storage_path, sort_order, image_type")
     .eq("card_id", cardId)
     .in("image_type", SIDE_IMAGE_TYPES[side]);
   if (error) throw error;
@@ -133,14 +169,226 @@ function nextPhotoIndex(paths: string[], side: string): number {
   return max + 1;
 }
 
-/** Delete every existing photo on this side of the card. Returns how many were removed. */
-async function clearSide(
+function undoMetaPath(undoId: string): string {
+  return `${UNDO_PREFIX}${undoId}.json`;
+}
+
+function undoFilePath(undoId: string, originalPath: string): string {
+  return `${UNDO_PREFIX}${undoId}/${originalPath}`;
+}
+
+function latestUndoPointerPath(cardId: string, side: string): string {
+  return `${UNDO_PREFIX}latest/${cardId}/${side}.json`;
+}
+
+function undoButtonRow(undoId: string) {
+  return actionRow([
+    button({
+      customId: `${WOOPER_UNDO_PREFIX}${undoId}`,
+      label: "Undo replace",
+      style: ButtonStyle.DANGER,
+    }),
+  ]);
+}
+
+async function wooperResult(
+  applicationId: string,
+  token: string,
+  content: string,
+  undoId?: string | null
+): Promise<void> {
+  if (!undoId) {
+    await editOriginal(applicationId, token, content);
+    return;
+  }
+  await editOriginal(applicationId, token, {
+    content,
+    components: [undoButtonRow(undoId)],
+  });
+}
+
+function isMissingStorageError(error: {
+  message?: string;
+  statusCode?: string | number;
+}): boolean {
+  const status = String(error.statusCode ?? "");
+  const message = String(error.message ?? "");
+  return status === "404" || /not found|does not exist/i.test(message);
+}
+
+async function moveStorageObject(
+  supabase: SupabaseClient,
+  fromPath: string,
+  toPath: string,
+  required: boolean
+): Promise<void> {
+  const { error } = await supabase.storage.from(BUCKET).move(fromPath, toPath);
+  if (!error) return;
+  if (!required && isMissingStorageError(error)) return;
+  throw error;
+}
+
+async function loadUndoBatch(
+  supabase: SupabaseClient,
+  undoId: string
+): Promise<UndoBatch | null> {
+  const { data, error } = await supabase.storage
+    .from(BUCKET)
+    .download(undoMetaPath(undoId));
+  if (error || !data) return null;
+  try {
+    const parsed = JSON.parse(await data.text()) as UndoBatch;
+    if (parsed?.version !== 1 || parsed.undoId !== undoId) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function saveUndoBatch(
+  supabase: SupabaseClient,
+  batch: UndoBatch
+): Promise<void> {
+  const { error } = await supabase.storage.from(BUCKET).upload(
+    undoMetaPath(batch.undoId),
+    new TextEncoder().encode(JSON.stringify(batch)),
+    {
+      upsert: true,
+      contentType: "application/json",
+      cacheControl: "60",
+    }
+  );
+  if (error) throw error;
+}
+
+async function discardUndoBatch(
+  supabase: SupabaseClient,
+  undoId: string
+): Promise<void> {
+  const batch = await loadUndoBatch(supabase, undoId);
+  const paths = [undoMetaPath(undoId)];
+  for (const photo of batch?.oldPhotos ?? []) {
+    paths.push(...storagePathsFor(undoFilePath(undoId, photo.storage_path)));
+  }
+  const { error } = await supabase.storage.from(BUCKET).remove(paths);
+  if (error) {
+    console.error("wooper undo discard failed", error, paths);
+  }
+}
+
+async function loadLatestUndoId(
   supabase: SupabaseClient,
   cardId: string,
   side: string
-): Promise<number> {
-  const existing = await existingSidePhotos(supabase, cardId, side);
-  if (existing.length === 0) return 0;
+): Promise<string | null> {
+  const { data, error } = await supabase.storage
+    .from(BUCKET)
+    .download(latestUndoPointerPath(cardId, side));
+  if (error || !data) return null;
+  try {
+    const parsed = JSON.parse(await data.text()) as { undoId?: string };
+    return UUID_RE.test(parsed.undoId ?? "") ? String(parsed.undoId) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveLatestUndoId(
+  supabase: SupabaseClient,
+  cardId: string,
+  side: string,
+  undoId: string
+): Promise<void> {
+  const { error } = await supabase.storage.from(BUCKET).upload(
+    latestUndoPointerPath(cardId, side),
+    new TextEncoder().encode(JSON.stringify({ undoId })),
+    {
+      upsert: true,
+      contentType: "application/json",
+      cacheControl: "60",
+    }
+  );
+  if (error) throw error;
+}
+
+async function clearLatestUndoId(
+  supabase: SupabaseClient,
+  cardId: string,
+  side: string,
+  undoId: string
+): Promise<void> {
+  const current = await loadLatestUndoId(supabase, cardId, side);
+  if (current !== undoId) return;
+  await supabase.storage
+    .from(BUCKET)
+    .remove([latestUndoPointerPath(cardId, side)])
+    .catch(() => {});
+}
+
+/** Move this side's photos aside (not delete) so replace can be undone. */
+async function archiveSideForUndo(
+  supabase: SupabaseClient,
+  params: {
+    cardId: string;
+    side: string;
+    orderDisplayId: number;
+    cardIndex: number;
+    cardName: string;
+  }
+): Promise<{ count: number; undoId: string; batch: UndoBatch } | null> {
+  const existing = await existingSidePhotos(
+    supabase,
+    params.cardId,
+    params.side
+  );
+  if (existing.length === 0) return null;
+
+  const previousUndoId = await loadLatestUndoId(
+    supabase,
+    params.cardId,
+    params.side
+  );
+  if (previousUndoId) await discardUndoBatch(supabase, previousUndoId);
+
+  const undoId = crypto.randomUUID();
+  const now = Date.now();
+  const oldPhotos: UndoPhoto[] = existing.map((row) => ({
+    image_type: String(row.image_type ?? params.side),
+    storage_path: String(row.storage_path),
+    sort_order: Number(row.sort_order) || 0,
+  }));
+  const batch: UndoBatch = {
+    version: 1,
+    undoId,
+    createdAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + UNDO_TTL_MS).toISOString(),
+    cardId: params.cardId,
+    side: params.side,
+    orderDisplayId: params.orderDisplayId,
+    cardIndex: params.cardIndex,
+    cardName: params.cardName,
+    oldPhotos,
+    newPhotos: [],
+  };
+  await saveUndoBatch(supabase, batch);
+
+  for (const photo of oldPhotos) {
+    await moveStorageObject(
+      supabase,
+      photo.storage_path,
+      undoFilePath(undoId, photo.storage_path),
+      true
+    );
+    const thumb = `${photo.storage_path}.thumb.webp`;
+    if (thumb !== photo.storage_path) {
+      await moveStorageObject(
+        supabase,
+        thumb,
+        undoFilePath(undoId, thumb),
+        false
+      );
+    }
+  }
 
   const { error: deleteError } = await supabase
     .from("card_images")
@@ -151,17 +399,8 @@ async function clearSide(
     );
   if (deleteError) throw deleteError;
 
-  const paths = existing.flatMap((row) =>
-    storagePathsFor(String(row.storage_path))
-  );
-  const { error: removeError } = await supabase.storage
-    .from(BUCKET)
-    .remove(paths);
-  if (removeError) {
-    // Rows are gone; orphaned objects are harmless. Log so they can be swept.
-    console.error("wooper storage remove failed", removeError, paths);
-  }
-  return existing.length;
+  await saveLatestUndoId(supabase, params.cardId, params.side, undoId);
+  return { count: existing.length, undoId, batch };
 }
 
 function imageAttachmentsFromMessage(
@@ -225,7 +464,7 @@ function wooperModal(pendingId: string, imageCount: number): Json {
               },
             ],
           }),
-          "Unchecked replaces that side (before or after)"
+          "Unchecked replaces that side. Undo is on the result for 7 days."
         ),
       ],
     },
@@ -303,6 +542,8 @@ async function uploadAttachments(params: {
     files,
   } = params;
 
+  let undoId: string | null = null;
+  let undoBatch: UndoBatch | null = null;
   try {
     if (!isAllowedOrderDisplayId(orderDisplayId)) {
       await editOriginal(applicationId, token, "Invalid order number.");
@@ -426,8 +667,9 @@ async function uploadAttachments(params: {
     const cardId = String(card.id);
     const fromCardStatus = normalizeCardStatus(card.status);
 
-    // Replace clears lazily, once the first new photo has downloaded, so a
-    // dead CDN link can't leave the side empty. Append leaves existing rows.
+    // Replace archives lazily, once the first new photo has downloaded, so a
+    // dead CDN link can't leave the side empty. Old files stay under
+    // wooper-undo/ for the Undo button. Append leaves existing rows.
     let replaced: number | null = null;
     let existingPhotoCount = 0;
     let remainingSlots = MAX_PHOTOS_PER_SIDE;
@@ -466,8 +708,11 @@ async function uploadAttachments(params: {
 
     for (const attachment of toUpload) {
       const filename = attachment.filename || `photo-${nextIndex}.jpg`;
+      let bytes: Uint8Array;
+      let declaredType = "";
+      let downloadedContentType = "";
       try {
-        const declaredType = String(attachment.content_type ?? "");
+        declaredType = String(attachment.content_type ?? "");
         if (declaredType && !declaredType.startsWith("image/")) {
           errors.push(`${filename}: not an image`);
           continue;
@@ -485,27 +730,42 @@ async function uploadAttachments(params: {
           errors.push(`${filename}: download failed (${download.status})`);
           continue;
         }
-        const bytes = new Uint8Array(await download.arrayBuffer());
+        bytes = new Uint8Array(await download.arrayBuffer());
         if (bytes.byteLength > MAX_IMAGE_UPLOAD_BYTES) {
           errors.push(`${filename}: too large (max 15MB)`);
           continue;
         }
+        downloadedContentType = download.headers.get("content-type") || "";
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        errors.push(`${filename}: ${message}`);
+        continue;
+      }
 
-        if (!append && replaced === null) {
-          replaced = await clearSide(supabase, cardId, side);
-        }
+      // Archive is not a per-file skip: a failed move must stop the replace.
+      if (!append && replaced === null) {
+        const archived = await archiveSideForUndo(supabase, {
+          cardId,
+          side,
+          orderDisplayId,
+          cardIndex,
+          cardName: cardLabel,
+        });
+        replaced = archived?.count ?? 0;
+        undoId = archived?.undoId ?? null;
+        undoBatch = archived?.batch ?? null;
+      }
 
+      try {
         const path =
           `order-${order.id}/card-${card.id}/${side}-${nextIndex}-${sanitizeFilename(filename)}`;
         const contentType =
-          declaredType ||
-          download.headers.get("content-type") ||
-          "application/octet-stream";
+          declaredType || downloadedContentType || "application/octet-stream";
 
         const { error: uploadError } = await supabase.storage
           .from(BUCKET)
           .upload(path, bytes, {
-            // Replace just cleared the side; overwrite lingering objects.
+            // Replace just archived the side; overwrite lingering objects.
             // Append must not clobber an existing photo at the same path.
             upsert: !append,
             contentType,
@@ -513,15 +773,25 @@ async function uploadAttachments(params: {
           });
         if (uploadError) throw uploadError;
 
-        const { error: insertError } = await supabase.from("card_images").insert({
-          card_id: card.id,
-          image_type: side,
-          storage_path: path,
-          sort_order: nextSortOrder,
-        });
+        const { data: inserted, error: insertError } = await supabase
+          .from("card_images")
+          .insert({
+            card_id: card.id,
+            image_type: side,
+            storage_path: path,
+            sort_order: nextSortOrder,
+          })
+          .select("id, storage_path")
+          .single();
         if (insertError) {
           await supabase.storage.from(BUCKET).remove([path]).catch(() => {});
           throw insertError;
+        }
+        if (undoBatch && inserted?.id != null) {
+          undoBatch.newPhotos.push({
+            id: Number(inserted.id),
+            storage_path: String(inserted.storage_path ?? path),
+          });
         }
 
         uploaded += 1;
@@ -531,6 +801,10 @@ async function uploadAttachments(params: {
         const message = err instanceof Error ? err.message : String(err);
         errors.push(`${filename}: ${message}`);
       }
+    }
+
+    if (undoBatch) {
+      await saveUndoBatch(supabase, undoBatch);
     }
 
     const lines = [
@@ -598,16 +872,104 @@ async function uploadAttachments(params: {
     }
     if (replaced) {
       lines.push(`Replaced ${replaced} previous ${side} photo(s).`);
+      if (undoId) {
+        lines.push("Tap **Undo replace** within 7 days to put them back.");
+      }
     }
     if (errors.length > 0) {
       lines.push(`Issues: ${errors.join("; ")}`);
     }
-    await editOriginal(applicationId, token, lines.join("\n"));
+    await wooperResult(applicationId, token, lines.join("\n"), undoId);
   } catch (err) {
     console.error("wooper failed", err);
     const message = err instanceof Error ? err.message : String(err);
-    await editOriginal(applicationId, token, `Upload failed: ${message}`);
+    const extra = undoId
+      ? "\nPrevious photos were moved aside — tap **Undo replace** to restore them."
+      : "";
+    await wooperResult(
+      applicationId,
+      token,
+      `Upload failed: ${message}${extra}`,
+      undoId
+    );
   }
+}
+
+function parseUndoId(customId: string): string | null {
+  if (!customId.startsWith(WOOPER_UNDO_PREFIX)) return null;
+  const id = customId.slice(WOOPER_UNDO_PREFIX.length);
+  return UUID_RE.test(id) ? id : null;
+}
+
+async function restoreUndoBatch(
+  supabase: SupabaseClient,
+  batch: UndoBatch
+): Promise<{ restored: number; removed: number }> {
+  const newIds = batch.newPhotos
+    .map((photo) => photo.id)
+    .filter((id) => Number.isFinite(id));
+  if (newIds.length > 0) {
+    const { error: deleteError } = await supabase
+      .from("card_images")
+      .delete()
+      .in("id", newIds);
+    if (deleteError) throw deleteError;
+    const newPaths = batch.newPhotos.flatMap((photo) =>
+      storagePathsFor(photo.storage_path)
+    );
+    const { error: removeError } = await supabase.storage
+      .from(BUCKET)
+      .remove(newPaths);
+    if (removeError) {
+      console.error("wooper undo remove new photos failed", removeError, newPaths);
+    }
+  }
+
+  for (const photo of batch.oldPhotos) {
+    try {
+      await moveStorageObject(
+        supabase,
+        undoFilePath(batch.undoId, photo.storage_path),
+        photo.storage_path,
+        true
+      );
+    } catch (err) {
+      // Retry after a partial undo: the object is already back at the live path.
+      if (!isMissingStorageError(err as { message?: string })) throw err;
+    }
+    const thumb = `${photo.storage_path}.thumb.webp`;
+    if (thumb !== photo.storage_path) {
+      await moveStorageObject(
+        supabase,
+        undoFilePath(batch.undoId, thumb),
+        thumb,
+        false
+      );
+    }
+  }
+
+  const existing = await existingSidePhotos(supabase, batch.cardId, batch.side);
+  const existingPaths = new Set(
+    existing.map((row) => String(row.storage_path))
+  );
+  const toInsert = batch.oldPhotos.filter(
+    (photo) => !existingPaths.has(photo.storage_path)
+  );
+  if (toInsert.length > 0) {
+    const { error: insertError } = await supabase.from("card_images").insert(
+      toInsert.map((photo) => ({
+        card_id: batch.cardId,
+        image_type: photo.image_type,
+        storage_path: photo.storage_path,
+        sort_order: photo.sort_order,
+      }))
+    );
+    if (insertError) throw insertError;
+  }
+
+  await clearLatestUndoId(supabase, batch.cardId, batch.side, batch.undoId);
+  await discardUndoBatch(supabase, batch.undoId);
+  return { restored: batch.oldPhotos.length, removed: batch.newPhotos.length };
 }
 
 /** Message command (right-click message → Apps → wooper) or legacy slash. */
@@ -698,4 +1060,64 @@ export function handleWooperModal(
     type: CallbackType.DEFERRED_CHANNEL_MESSAGE,
     data: { flags: EPHEMERAL },
   });
+}
+
+async function processWooperUndo(interaction: Interaction): Promise<void> {
+  const applicationId = String(interaction.application_id ?? "");
+  const token = String(interaction.token ?? "");
+  const data = (interaction.data ?? {}) as Json;
+  const undoId = parseUndoId(String(data.custom_id ?? ""));
+
+  const done = (content: string) =>
+    editOriginal(applicationId, token, { content, components: [] });
+
+  try {
+    if (!undoId) {
+      await done("Invalid undo.");
+      return;
+    }
+
+    const supabase = getServiceClient();
+    const batch = await loadUndoBatch(supabase, undoId);
+    if (!batch) {
+      await done(
+        "Nothing to undo — already undone, expired, or replaced again."
+      );
+      return;
+    }
+    if (Date.parse(batch.expiresAt) <= Date.now()) {
+      await discardUndoBatch(supabase, undoId);
+      await clearLatestUndoId(supabase, batch.cardId, batch.side, undoId);
+      await done("Undo expired (photos are kept for 7 days).");
+      return;
+    }
+
+    const result = await restoreUndoBatch(supabase, batch);
+    const cardLabel = (batch.cardName || `Card ${batch.cardIndex}`).trim();
+    const orderLabel = isOwnerOrderDisplayId(batch.orderDisplayId)
+      ? `My cards (**#${OWNER_ORDER_DISPLAY_ID}**)`
+      : `**#${batch.orderDisplayId}**`;
+    await done(
+      `Undid replace on ${orderLabel} · ${cardLabel}. Restored **${result.restored}** previous ${batch.side} photo(s); removed **${result.removed}** replacement(s).`
+    );
+  } catch (err) {
+    console.error("wooper undo failed", err);
+    const message = err instanceof Error ? err.message : String(err);
+    await editOriginal(applicationId, token, {
+      content: `Undo failed: ${message}`,
+    });
+  }
+}
+
+/** Undo button on a replace result. ACK now, restore in the background. */
+export function handleWooperUndo(
+  interaction: Interaction,
+  waitUntil: (promise: Promise<unknown>) => void
+): Response {
+  waitUntil(
+    processWooperUndo(interaction).catch((err) => {
+      console.error("wooper undo background failed", err);
+    })
+  );
+  return json({ type: CallbackType.DEFERRED_UPDATE_MESSAGE });
 }
