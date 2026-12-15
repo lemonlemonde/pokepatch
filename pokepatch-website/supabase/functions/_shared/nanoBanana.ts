@@ -1,0 +1,292 @@
+/**
+ * Nano Banana 3 (Gemini Interactions API) edits for clamperl.
+ *
+ * One photo per call. The before photo is regenerated on black at its own
+ * angle. The after photo is regenerated on black using the before photo only
+ * for angle, rotation, zoom, and placement.
+ */
+
+import { headerImageSize } from "./instaCarousel.ts";
+
+const MODEL = "gemini-nano-banana-3";
+const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
+const IMAGE_SIZE = "2K";
+const POLL_TIMEOUT_MS = 100_000;
+const POLL_INTERVAL_MS = 3_000;
+
+const ASPECT_RATIOS: { name: string; value: number }[] = [
+  { name: "1:1", value: 1 },
+  { name: "2:3", value: 2 / 3 },
+  { name: "3:2", value: 3 / 2 },
+  { name: "3:4", value: 3 / 4 },
+  { name: "4:3", value: 4 / 3 },
+  { name: "4:5", value: 4 / 5 },
+  { name: "5:4", value: 5 / 4 },
+  { name: "9:16", value: 9 / 16 },
+  { name: "16:9", value: 16 / 9 },
+  { name: "21:9", value: 21 / 9 },
+  { name: "1:8", value: 1 / 8 },
+  { name: "8:1", value: 8 },
+  { name: "1:4", value: 1 / 4 },
+  { name: "4:1", value: 4 },
+];
+
+const BEFORE_PROMPT = [
+  "Regenerate this before photo of one Pokémon card as a single photo.",
+  "Pure #000000 background. No table, shadow, gradient, or floor.",
+  "Keep this card’s angle, rotation, zoom, and placement.",
+  "Keep this card’s printed art, scratches, whitening, dents, creases, and holo.",
+  "Do not repair, remove, add, or move any damage.",
+].join(" ");
+
+const AFTER_PROMPT = [
+  "Image 1 is the after photo. It is the only source of truth for the card: printed art, scratches, whitening, dents, creases, and holo.",
+  "Image 2 is the before photo. Use it only for the camera angle, rotation, zoom, and placement of the card. Do not copy its damage or its surface.",
+  "Regenerate Image 1 as a single photo on a pure #000000 background. No table, shadow, gradient, or floor.",
+  "Match the card’s angle, rotation, zoom, and placement to the card in Image 2.",
+  "Do not repair, remove, add, or move any damage from Image 1.",
+].join(" ");
+
+type ContentBlock = {
+  type?: string;
+  text?: string;
+  data?: string;
+  uri?: string;
+  mime_type?: string;
+};
+
+type InteractionStep = {
+  type?: string;
+  content?: ContentBlock[];
+};
+
+type InteractionBody = {
+  id?: string;
+  status?: string;
+  error?: { message?: string } | string;
+  steps?: InteractionStep[];
+};
+
+export function geminiApiKey(): string {
+  const key = (Deno.env.get("GEMINI_API_KEY") ?? "").trim();
+  if (!key) {
+    throw new Error(
+      "GEMINI_API_KEY is not set. Add a paid Gemini API key as a Supabase secret, then run /clamperl again."
+    );
+  }
+  return key;
+}
+
+export function imageMime(bytes: Uint8Array): string {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+    return "image/jpeg";
+  }
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50) {
+    return "image/png";
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45
+  ) {
+    return "image/webp";
+  }
+  if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49) {
+    return "image/gif";
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[4] === 0x66 &&
+    bytes[5] === 0x74 &&
+    bytes[6] === 0x79 &&
+    bytes[7] === 0x70
+  ) {
+    return "image/heic";
+  }
+  return "image/jpeg";
+}
+
+/** Closest Interactions API aspect ratio. Falls back to 3:4 when the header cannot be read. */
+export function outputAspectRatio(bytes: Uint8Array): string {
+  const size = headerImageSize(bytes);
+  if (!size || size.w < 1 || size.h < 1) return "3:4";
+  const ratio = size.w / size.h;
+  let best = "3:4";
+  let bestErr = Infinity;
+  for (const aspect of ASPECT_RATIOS) {
+    const err = Math.abs(Math.log(ratio / aspect.value));
+    if (err < bestErr) {
+      best = aspect.name;
+      bestErr = err;
+    }
+  }
+  return best;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  const chunk = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const comma = b64.indexOf(",");
+  const payload =
+    b64.startsWith("data:") && comma !== -1 ? b64.slice(comma + 1) : b64;
+  const binary = atob(payload);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function errorMessage(body: InteractionBody, status: number): string {
+  if (typeof body.error === "string" && body.error.trim()) return body.error;
+  if (body.error && typeof body.error === "object" && body.error.message) {
+    return body.error.message;
+  }
+  const text = (body.steps ?? [])
+    .flatMap((step) => step.content ?? [])
+    .filter((block) => block.type === "text" && block.text)
+    .map((block) => block.text)
+    .join(" ")
+    .trim();
+  if (text) return text.slice(0, 400);
+  return `Nano Banana request failed (${status}${body.status ? `, ${body.status}` : ""})`;
+}
+
+function lastImage(body: InteractionBody): ContentBlock | null {
+  const steps = body.steps ?? [];
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    const content = steps[i].content ?? [];
+    for (let j = content.length - 1; j >= 0; j -= 1) {
+      const block = content[j];
+      if (block.type === "image" && (block.data || block.uri)) return block;
+    }
+  }
+  return null;
+}
+
+async function geminiFetch(
+  url: string,
+  init?: RequestInit
+): Promise<InteractionBody> {
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      "x-goog-api-key": geminiApiKey(),
+      ...(init?.headers ?? {}),
+    },
+    signal: AbortSignal.timeout(30_000),
+  });
+  const text = await res.text();
+  let body: InteractionBody;
+  try {
+    body = JSON.parse(text) as InteractionBody;
+  } catch {
+    throw new Error(`Nano Banana returned ${res.status}`);
+  }
+  if (!res.ok) {
+    throw new Error(`Nano Banana ${res.status}: ${errorMessage(body, res.status)}`);
+  }
+  return body;
+}
+
+async function imageBytes(block: ContentBlock): Promise<Uint8Array> {
+  if (block.data) return base64ToBytes(block.data);
+  if (!block.uri) throw new Error("Nano Banana returned no image");
+  const res = await fetch(block.uri, { signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) {
+    throw new Error(`Nano Banana image download failed (${res.status})`);
+  }
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+async function waitForImage(initial: InteractionBody): Promise<Uint8Array> {
+  let body = initial;
+  const started = Date.now();
+  while (
+    body.status === "in_progress" ||
+    body.status === "requires_continuation"
+  ) {
+    if (Date.now() - started > POLL_TIMEOUT_MS) {
+      throw new Error("Nano Banana timed out before returning an image");
+    }
+    if (!body.id) throw new Error("Nano Banana returned no interaction id");
+    await sleep(POLL_INTERVAL_MS);
+    body = await geminiFetch(
+      `${ENDPOINT}/${encodeURIComponent(body.id)}`
+    );
+  }
+  if (body.status && body.status !== "completed" && body.status !== "incomplete") {
+    throw new Error(errorMessage(body, 200));
+  }
+  const image = lastImage(body);
+  if (!image) throw new Error(errorMessage(body, 200));
+  return imageBytes(image);
+}
+
+function imageInput(bytes: Uint8Array, mime: string): ContentBlock {
+  return {
+    type: "image",
+    mime_type: mime,
+    data: bytesToBase64(bytes),
+  };
+}
+
+/**
+ * Regenerate one side. `beforeBytes` is the pose reference.
+ * The after call also needs `afterBytes`.
+ */
+export async function regenerateCardPhoto(params: {
+  side: "before" | "after";
+  aspectRatio: string;
+  beforeBytes: Uint8Array;
+  beforeMime: string;
+  afterBytes?: Uint8Array;
+  afterMime?: string;
+}): Promise<Uint8Array> {
+  const input: ContentBlock[] = [
+    {
+      type: "text",
+      text: params.side === "before" ? BEFORE_PROMPT : AFTER_PROMPT,
+    },
+  ];
+  if (params.side === "before") {
+    input.push(imageInput(params.beforeBytes, params.beforeMime));
+  } else {
+    if (!params.afterBytes || !params.afterMime) {
+      throw new Error("After regeneration needs the after photo");
+    }
+    input.push(imageInput(params.afterBytes, params.afterMime));
+    input.push(imageInput(params.beforeBytes, params.beforeMime));
+  }
+
+  const created = await geminiFetch(ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: MODEL,
+      store: true,
+      background: true,
+      input,
+      response_format: {
+        type: "image",
+        mime_type: "image/png",
+        image_size: IMAGE_SIZE,
+        background: "opaque",
+        delivery: "inline",
+        aspect_ratio: params.aspectRatio,
+      },
+    }),
+  });
+  return waitForImage(created);
+}

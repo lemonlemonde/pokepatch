@@ -3,10 +3,12 @@
  * order card (`order` + required `card`).
  *
  * Chip title/thumb come from the order card’s catalog fields (enforced when the
- * order enters To do). Each hop stitches ONE pair, then gallery-publishes ONE
- * source pair (+ required thumbs). Hops ping-pong between this function and
- * `discord-clamperl-hop` so a spent isolate never handles the next heavy step.
- * The final hop posts Discord attachments and deletes scratch files.
+ * order enters To do). Each pair is regenerated with Nano Banana 3 (one photo
+ * per hop: black background, before photo’s angle), then one hop stitches it
+ * and one hop gallery-publishes it (+ required thumbs). Hops ping-pong between
+ * this function and `discord-clamperl-hop` so a spent isolate never handles
+ * the next heavy step. The final hop posts Discord attachments and deletes
+ * scratch files. Wooper uploads are left as-is.
  */
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -29,6 +31,12 @@ import {
   stitchCarouselPairPng,
   type CarouselOverlay,
 } from "../_shared/instaCarousel.ts";
+import {
+  geminiApiKey,
+  imageMime,
+  outputAspectRatio,
+  regenerateCardPhoto,
+} from "../_shared/nanoBanana.ts";
 import {
   OWNER_ORDER_DISPLAY_ID,
   isAllowedOrderDisplayId,
@@ -87,6 +95,16 @@ type StagedPng = {
   filename: string;
 };
 
+type ClamperlPair = {
+  before: string;
+  after: string;
+  /** Nano Banana output. Stitch and gallery use these, not the wooper originals. */
+  alignedBefore?: string;
+  alignedAfter?: string;
+  /** Output aspect sniffed from this pair's before photo. Shared by both sides. */
+  aspectRatio?: string;
+};
+
 /** Everything one hop needs; travels as the signed JSON body between workers. */
 type ClamperlJob = {
   v: 1;
@@ -106,7 +124,11 @@ type ClamperlJob = {
   beforeCount: number;
   afterCount: number;
   /** Storage paths per pair: last N of each side (N = after count), overview skipped. */
-  pairs: { before: string; after: string }[];
+  pairs: ClamperlPair[];
+  /** Index into `pairs` for the next Nano Banana photo. */
+  alignNext: number;
+  /** Which side of `pairs[alignNext]` the next hop regenerates. */
+  alignSide: "before" | "after";
   /** Index into `pairs` for the next hop to stitch. */
   next: number;
   /**
@@ -199,6 +221,22 @@ async function downloadStorageBytes(
   return new Uint8Array(await data.arrayBuffer());
 }
 
+function scratchPaths(job: ClamperlJob): string[] {
+  const paths = job.staged.map((item) => item.path);
+  for (const pair of job.pairs) {
+    if (pair.alignedBefore) paths.push(pair.alignedBefore);
+    if (pair.alignedAfter) paths.push(pair.alignedAfter);
+  }
+  return paths;
+}
+
+function regeneratedPaths(pair: ClamperlPair): { before: string; after: string } {
+  if (!pair.alignedBefore || !pair.alignedAfter) {
+    throw new Error("Nano Banana output is missing for this pair");
+  }
+  return { before: pair.alignedBefore, after: pair.alignedAfter };
+}
+
 /**
  * N = after count. Take the last N photos on each side (extra prefix befores
  * are dropped), then skip the first SKIP_OVERVIEW_PAIRS of that slice.
@@ -208,7 +246,7 @@ function selectClamperlPairs(
   afterRows: CardImageRow[]
 ): {
   alignedCount: number;
-  pairs: { before: string; after: string }[];
+  pairs: ClamperlPair[];
 } {
   const n = afterRows.length;
   const beforeAligned = beforeRows.slice(-n);
@@ -387,8 +425,8 @@ function sleep(ms: number): Promise<void> {
 /** Hand the job to the next hop request. Resolves once that request has accepted (202). */
 async function dispatchHop(job: ClamperlJob): Promise<void> {
   job.hops += 1;
-  // Stitch hops + gallery hops (one pair each) + finalize slack.
-  if (job.hops > job.pairs.length * 2 + 5) {
+  // Two Nano Banana hops + stitch + gallery per pair, plus finalize slack.
+  if (job.hops > job.pairs.length * 4 + 5) {
     throw new Error(`hop loop guard tripped (${job.hops} hops)`);
   }
   const body = JSON.stringify(job);
@@ -457,6 +495,10 @@ export async function handleClamperlHop(
     !job.applicationId ||
     !job.token ||
     !Array.isArray(job.pairs) ||
+    typeof job.alignNext !== "number" ||
+    job.alignNext < 0 ||
+    job.alignNext > job.pairs.length ||
+    (job.alignSide !== "before" && job.alignSide !== "after") ||
     typeof job.next !== "number" ||
     job.next < 0 ||
     job.next > job.pairs.length ||
@@ -472,6 +514,8 @@ export async function handleClamperlHop(
     JSON.stringify({
       fn: thisHopFunction,
       hops: job.hops,
+      alignNext: job.alignNext,
+      alignSide: job.alignSide,
       next: job.next,
       galleryNext: job.galleryNext,
     })
@@ -499,6 +543,67 @@ async function buildOverlay(job: ClamperlJob): Promise<CarouselOverlay> {
   return overlay;
 }
 
+/**
+ * One Nano Banana call. Before keeps its own angle. After is matched to that
+ * before photo. Advances `alignSide`, then `alignNext`.
+ */
+async function alignNextPhoto(
+  job: ClamperlJob,
+  supabase: SupabaseClient
+): Promise<void> {
+  const index = job.alignNext;
+  const side = job.alignSide;
+  const pair = job.pairs[index];
+  const pairNum = index + 1;
+  await setStatus(
+    job,
+    `${orderLabel(job.orderDisplayId)} · card ${job.cardIndex} · Nano Banana pair **${pairNum}/${job.pairs.length}** · ${side}`
+  );
+
+  const beforeBytes = await downloadStorageBytes(supabase, pair.before);
+  const aspectRatio = pair.aspectRatio || outputAspectRatio(beforeBytes);
+  pair.aspectRatio = aspectRatio;
+
+  let png: Uint8Array;
+  if (side === "before") {
+    png = await regenerateCardPhoto({
+      side: "before",
+      aspectRatio,
+      beforeBytes,
+      beforeMime: imageMime(beforeBytes),
+    });
+  } else {
+    const afterBytes = await downloadStorageBytes(supabase, pair.after);
+    png = await regenerateCardPhoto({
+      side: "after",
+      aspectRatio,
+      beforeBytes,
+      beforeMime: imageMime(beforeBytes),
+      afterBytes,
+      afterMime: imageMime(afterBytes),
+    });
+  }
+
+  const filename = `aligned-${side}-${pairNum}.png`;
+  const path =
+    `clamperl/${job.orderDisplayId}/card${job.cardIndex}/${job.jobId}/${filename}`;
+  const { error: uploadError } = await supabase.storage
+    .from(BUCKET)
+    .upload(path, png, { contentType: "image/png", upsert: true });
+  if (uploadError) {
+    throw new Error(`Failed to store ${filename}: ${uploadError.message}`);
+  }
+
+  if (side === "before") {
+    pair.alignedBefore = path;
+    job.alignSide = "after";
+    return;
+  }
+  pair.alignedAfter = path;
+  job.alignSide = "before";
+  job.alignNext = index + 1;
+}
+
 /** Stitch `job.pairs[job.next]` in this request and stage it; advances `job.next`. */
 async function stitchNextPair(
   job: ClamperlJob,
@@ -506,7 +611,9 @@ async function stitchNextPair(
 ): Promise<void> {
   const index = job.next;
   const pairNum = index + 1;
-  const { before: beforePath, after: afterPath } = job.pairs[index];
+  const { before: beforePath, after: afterPath } = regeneratedPaths(
+    job.pairs[index]
+  );
 
   const [, overlay, beforeBytes, afterBytes] = await Promise.all([
     preloadInstaAssets(),
@@ -540,7 +647,7 @@ async function stitchNextPair(
 
 /**
  * One gallery hop: create the item on the first call, then copy + thumb-encode
- * exactly one source pair. On failure, delete any partial gallery item, record
+ * exactly one regenerated pair. On failure, delete any partial gallery item, record
  * `galleryError`, and skip remaining gallery hops (Discord finalize still runs).
  */
 async function publishNextGalleryPair(
@@ -574,11 +681,11 @@ async function publishNextGalleryPair(
       `${orderLabel(job.orderDisplayId)} · card ${job.cardIndex} · gallery pair **${pairNum}/${total}**`
     );
 
-    const pair = job.pairs[pairIndex];
+    const regenerated = regeneratedPaths(job.pairs[pairIndex]);
     await publishGalleryPairWithThumbs(supabase, {
       itemId: job.galleryItemId,
       sortOrder: pairIndex,
-      pair: { beforePath: pair.before, afterPath: pair.after },
+      pair: { beforePath: regenerated.before, afterPath: regenerated.after },
       sourceBucket: BUCKET,
     });
 
@@ -644,7 +751,7 @@ async function finalizeJob(
       ? `Gallery publish failed: ${job.galleryError}`
       : job.galleryItemId && job.galleryAdminUrl
         ? [
-            `Gallery · **${job.galleryPairCount}** source pair(s) published`,
+            `Gallery · **${job.galleryPairCount}** regenerated pair(s) published`,
             `Edit: ${job.galleryAdminUrl}`,
           ].join("\n")
         : "";
@@ -683,10 +790,7 @@ async function finalizeJob(
         .join("\n")
     );
   } finally {
-    await removePaths(
-      supabase,
-      staged.map((item) => item.path)
-    );
+    await removePaths(supabase, scratchPaths(job));
   }
 }
 
@@ -703,22 +807,24 @@ async function failJob(
       job.galleryAdminUrl = null;
       job.galleryPairCount = 0;
     }
-    await removePaths(
-      supabase,
-      job.staged.map((item) => item.path)
-    );
+    await removePaths(supabase, scratchPaths(job));
   }
   await setStatus(job, `Generate failed: ${message}`);
 }
 
 /**
- * One hop: stitch next pair, or publish next gallery pair (with required
- * thumbs), or finalize Discord delivery.
+ * One hop: regenerate the next photo, stitch the next pair, publish the next
+ * gallery pair (with required thumbs), or finalize Discord delivery.
  */
 async function runHop(job: ClamperlJob): Promise<void> {
   let supabase: SupabaseClient | null = null;
   try {
     supabase = getServiceClient();
+    if (job.alignNext < job.pairs.length) {
+      await alignNextPhoto(job, supabase);
+      await dispatchHop(job);
+      return;
+    }
     if (job.next < job.pairs.length) {
       await stitchNextPair(job, supabase);
       await dispatchHop(job);
@@ -761,6 +867,7 @@ async function startClamperlJob(params: {
   const reply = (content: string) => editOriginal(applicationId, token, content);
 
   try {
+    geminiApiKey();
     const supabase = getServiceClient();
 
     const { data: order, error: orderError } = await supabase
@@ -854,6 +961,8 @@ async function startClamperlJob(params: {
       beforeCount,
       afterCount,
       pairs,
+      alignNext: 0,
+      alignSide: "before",
       next: 0,
       galleryItemId: null,
       galleryNext: 0,
@@ -868,7 +977,7 @@ async function startClamperlJob(params: {
 
     await sweepClamperlScratch(supabase);
     await reply(
-      `Generating ${label} · card **${cardIndex}** · **${pairs.length}** pair(s)…`
+      `Regenerating ${label} · card **${cardIndex}** · **${pairs.length}** pair(s) with Nano Banana…`
     );
     await dispatchHop(job);
   } catch (err) {

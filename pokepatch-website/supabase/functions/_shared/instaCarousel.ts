@@ -323,6 +323,61 @@ function probeImageSize(bytes: Uint8Array): { w: number; h: number } | null {
   return null;
 }
 
+/** WebP canvas size from VP8, VP8L, or VP8X. Display orientation is already baked in. */
+function webpHeaderSize(bytes: Uint8Array): { w: number; h: number } | null {
+  if (bytes.length < 30) return null;
+  if (
+    bytes[0] !== 0x52 ||
+    bytes[1] !== 0x49 ||
+    bytes[2] !== 0x46 ||
+    bytes[3] !== 0x46 ||
+    bytes[8] !== 0x57 ||
+    bytes[9] !== 0x45 ||
+    bytes[10] !== 0x42 ||
+    bytes[11] !== 0x50
+  ) {
+    return null;
+  }
+  const tag = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+  if (tag === "VP8 ") {
+    const w = (bytes[26] | (bytes[27] << 8)) & 0x3fff;
+    const h = (bytes[28] | (bytes[29] << 8)) & 0x3fff;
+    return w > 0 && h > 0 ? { w, h } : null;
+  }
+  if (tag === "VP8L" && bytes[20] === 0x2f) {
+    const b0 = bytes[21];
+    const b1 = bytes[22];
+    const b2 = bytes[23];
+    const b3 = bytes[24];
+    const w = 1 + (((b1 & 0x3f) << 8) | b0);
+    const h = 1 + (((b3 & 0x0f) << 10) | (b2 << 2) | ((b1 & 0xc0) >> 6));
+    return w > 0 && h > 0 ? { w, h } : null;
+  }
+  if (tag === "VP8X") {
+    const w = 1 + (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16));
+    const h = 1 + (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16));
+    return w > 0 && h > 0 ? { w, h } : null;
+  }
+  return null;
+}
+
+/**
+ * Width and height from image headers, with JPEG EXIF orientation applied.
+ * Returns null for formats that need a full decode.
+ */
+export function headerImageSize(
+  bytes: Uint8Array
+): { w: number; h: number } | null {
+  const webp = webpHeaderSize(bytes);
+  if (webp) return webp;
+  const probed = probeImageSize(bytes);
+  if (!probed) return null;
+  if (isJpeg(bytes)) {
+    return orientedSize(probed.w, probed.h, jpegExifOrientation(bytes));
+  }
+  return probed;
+}
+
 /** Prefer header probe; fall back to one ImageScript decode for exotic formats. */
 async function measureImageBytes(
   bytes: Uint8Array
