@@ -283,7 +283,6 @@ export async function regenerateCardPhoto(params: {
         mime_type: "image/png",
         image_size: IMAGE_SIZE,
         background: "opaque",
-        delivery: "inline",
         aspect_ratio: params.aspectRatio,
       },
     }),
