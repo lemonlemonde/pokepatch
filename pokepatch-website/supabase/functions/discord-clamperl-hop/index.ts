@@ -1,6 +1,6 @@
 /**
  * Hop-only worker for clamperl. `/clamperl` Discord entry lives on
- * `discord-clamperl`; consecutive stitch/gallery hops ping-pong here so a
+ * `discord-clamperl`; consecutive Nano Banana, stitch, and gallery hops ping-pong here so a
  * spent isolate never receives the next heavy request.
  *
  * Injected: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
