@@ -19,7 +19,7 @@ Only Discord user IDs in `DISCORD_ADMIN_USER_IDS` may use `/clamperl`.
 2. Bot loads before/after photos for that card (sorted by upload id).
 3. Aligns to the last **N** photos on each side (**N** = after count), dropping extra prefix befores when that side is longer, then skips the first **two** of that slice (overview).
 4. Uses the order card’s catalog name / set / thumbnail for the PNG chip (those are required when the order is dragged into To do).
-5. Index-pairs the rest. Each photo is regenerated with **Nano Banana 3** (`GEMINI_API_KEY`) — **one photo per hop**. Both results use a pure black background. The before photo keeps its own angle, rotation, and zoom. The after photo is matched to that before photo. Wooper’s originals are not modified.
+5. Index-pairs the rest. Each photo is regenerated with **Nano Banana 3** (`GEMINI_API_KEY`) — **one photo per hop**. Both results use a pure black background. The before photo keeps its own angle, rotation, and zoom. The after photo is matched to that before photo, and orientation is the only thing it takes from it. The prompts tell the model to keep each card’s condition and lighting exactly as they are in that photo’s own source. Wooper’s originals are not modified.
 6. Stitches **lossless 1080×1350 PNG** carousel frames from those regenerated photos — **one pair per hop request**.
 7. Then gallery-publishes those same **regenerated** before/after photos (not the stitch PNGs, and not the wooper originals) — **one pair per hop request**, including required `.thumb.webp` siblings. Any gallery failure deletes the partial item (no orphan half-published rows).
 8. Finally posts Discord PNG attachments, edits the status with an **Edit** admin gallery link, and deletes staged files.

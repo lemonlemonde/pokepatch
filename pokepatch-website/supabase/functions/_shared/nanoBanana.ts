@@ -3,7 +3,8 @@
  *
  * One photo per call. The before photo is regenerated on black at its own
  * angle. The after photo is regenerated on black using the before photo only
- * for angle, rotation, zoom, and placement.
+ * for angle, rotation, zoom, and placement. In both, the card's condition and
+ * lighting must stay exactly as they are in that photo's own source.
  */
 
 import { headerImageSize } from "./instaCarousel.ts";
@@ -31,20 +32,31 @@ const ASPECT_RATIOS: { name: string; value: number }[] = [
   { name: "4:1", value: 4 },
 ];
 
+/** What "condition" covers. Shared so both prompts lock the same details. */
+const CONDITION_DETAILS =
+  "every scratch, patch of whitening, dent, crease, stain, edge and corner wear, and every print and holo detail, in the same place and at the same severity";
+
+const NO_RETOUCH =
+  "Do not repair, clean, sharpen, smooth, recolour, relight, remove, add, or move anything on the card.";
+
 const BEFORE_PROMPT = [
-  "Regenerate this before photo of one Pokémon card as a single photo.",
-  "Pure #000000 background. No table, shadow, gradient, or floor.",
-  "Keep this card’s angle, rotation, zoom, and placement.",
-  "Keep this card’s printed art, scratches, whitening, dents, creases, and holo.",
-  "Do not repair, remove, add, or move any damage.",
+  "This is the before photo of one Pokémon card. Regenerate it as a single photo.",
+  "The only thing that changes is the background: everything outside the card becomes pure #000000, with no table, shadow, gradient, or floor.",
+  "The card keeps the exact angle, rotation, zoom, and placement it has in this photo.",
+  "The lighting stays exactly as it is in this photo: the same exposure, colour, white balance, glare, and reflections.",
+  `The card’s actual condition must match this photo exactly: ${CONDITION_DETAILS}.`,
+  NO_RETOUCH,
 ].join(" ");
 
 const AFTER_PROMPT = [
-  "Image 1 is the after photo. It is the only source of truth for the card: printed art, scratches, whitening, dents, creases, and holo.",
-  "Image 2 is the before photo. Use it only for the camera angle, rotation, zoom, and placement of the card. Do not copy its damage or its surface.",
-  "Regenerate Image 1 as a single photo on a pure #000000 background. No table, shadow, gradient, or floor.",
-  "Match the card’s angle, rotation, zoom, and placement to the card in Image 2.",
-  "Do not repair, remove, add, or move any damage from Image 1.",
+  "Image 1 is the after photo of one Pokémon card. Image 2 is the before photo of the same card. Regenerate Image 1 as a single photo.",
+  "Only two things change from Image 1: the card’s orientation and the background. Everything else stays exactly as it is in Image 1.",
+  "Orientation: give the card the same angle, rotation, zoom, and placement as the card in Image 2. That is the only thing Image 2 is used for.",
+  "Background: everything outside the card becomes pure #000000, with no table, shadow, gradient, or floor.",
+  "The lighting stays exactly as it is in Image 1: the same exposure, colour, white balance, glare, and reflections. Do not take lighting or colour from Image 2.",
+  `The card’s actual condition must match Image 1 exactly: ${CONDITION_DETAILS}.`,
+  "Do not copy any damage, wear, or surface detail from Image 2 onto the card.",
+  NO_RETOUCH,
 ].join(" ");
 
 type ContentBlock = {
