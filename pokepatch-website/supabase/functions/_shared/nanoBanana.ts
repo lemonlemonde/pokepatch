@@ -2,11 +2,13 @@
  * Nano Banana 3 (Gemini Interactions API) edits for clamperl.
  *
  * One photo per call. The before photo is regenerated on black at its own
- * angle. The after photo is the image being edited (tagged base_image);
- * the before photo is only a camera-angle guide. If neither image is tagged,
- * Nano Banana picks which photo to redraw and copies the before photo into
- * both carousel slots. Condition and lighting stay as they are in the photo
- * being edited.
+ * angle. The after photo is regenerated on black at the before card's angle,
+ * rotation, zoom, and placement.
+ *
+ * The after call is never given the before photo. Given both photos, the
+ * model returned the before photo redrawn, whatever the prompt said. It gets
+ * a line-drawing pose guide instead (see cardPoseGuide.ts), so the after
+ * photo is the only source of the card's condition and lighting.
  */
 
 import { headerImageSize } from "./instaCarousel.ts";
@@ -50,15 +52,28 @@ const BEFORE_PROMPT = [
   NO_RETOUCH,
 ].join(" ");
 
+/**
+ * Image 1 is the after photo. Image 2 is the line-drawing pose guide.
+ * Each sentence here answers a failure seen in a live run:
+ * - without "moved, rotated, and rescaled", a close-up kept the after
+ *   photo's own placement;
+ * - without "do not stretch, widen, or extend", the model left the card in
+ *   place and padded its border out to the guide's outline;
+ * - "never add a mark" keeps a stray guide line from becoming damage.
+ */
 const AFTER_PROMPT = [
-  "Image 1 is the after photo. Edit Image 1 only. Image 2 is not the photo to redraw.",
-  "Image 2 is only a camera guide: copy its angle, rotation, zoom, and placement onto the card in Image 1. Copy nothing else from Image 2.",
-  "The output must show Image 1’s card, not Image 2’s card. A result that looks like Image 2 is wrong.",
-  "Change only two things on Image 1: put that same card at Image 2’s angle, rotation, zoom, and placement, and make everything outside the card pure #000000, with no table, shadow, gradient, or floor.",
-  "The lighting stays exactly as it is in Image 1: the same exposure, colour, white balance, glare, and reflections. Do not take lighting or colour from Image 2.",
+  "Image 1 is a photo of one Pokémon card. Image 2 is a layout guide, not a photo: a white line drawing on black of the framing the result must have. Its lines show where the card’s edges, corners, and printed features must sit.",
+  "Redraw the card from Image 1 as a single photo in which the card’s outline and printed features sit exactly on the matching lines in Image 2.",
+  "The card in Image 1 sits at a different position, angle, and zoom, so the whole card, with everything printed on it, must be moved, rotated, and rescaled together to fit. Do not keep its placement from Image 1.",
+  "Do not stretch, widen, or extend any part of the card to reach the guide: the card keeps its real proportions. A result with the card where it is in Image 1 is wrong.",
+  "Take only position, angle, and zoom from Image 2. If a line in Image 2 has no matching printed feature on the card in Image 1, ignore it: never add a mark to the card because of a line.",
+  "Take every colour, every surface detail, and all lighting from Image 1. Do not draw the white lines themselves.",
+  "Everything outside the card is pure #000000, with no table, shadow, gradient, or floor.",
   `The card’s actual condition must match Image 1 exactly: ${CONDITION_DETAILS}.`,
-  "Do not copy any damage, wear, artwork, or surface detail from Image 2 onto the card.",
-  NO_RETOUCH,
+  "The lighting stays exactly as it is in Image 1: the same exposure, colour, white balance, glare, and reflections.",
+  // Not NO_RETOUCH: that one forbids moving anything on the card, and this
+  // card must move. Only its surface is locked.
+  "Do not repair, clean, sharpen, smooth, recolour, relight, remove, add, or move anything on the card’s surface.",
 ].join(" ");
 
 type ContentBlock = {
@@ -67,7 +82,6 @@ type ContentBlock = {
   data?: string;
   uri?: string;
   mime_type?: string;
-  annotations?: { type: string; reference_type: string }[];
 };
 
 type InteractionStep = {
@@ -78,7 +92,10 @@ type InteractionStep = {
 type InteractionBody = {
   id?: string;
   status?: string;
+  /** HTTP-level failures (4xx/5xx). */
   error?: { message?: string } | string;
+  /** A job that was accepted and then failed reports here, with HTTP 200. */
+  errors?: { message?: string; code?: string }[];
   steps?: InteractionStep[];
 };
 
@@ -163,13 +180,29 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * A polled job echoes the request back in a `user_input` step, so text and
+ * images must be read from `model_output` steps only. Reading every step
+ * showed the prompt as the error, and would save an uploaded photo as the
+ * result when the model returned no image.
+ */
+function modelOutput(body: InteractionBody): ContentBlock[] {
+  return (body.steps ?? [])
+    .filter((step) => step.type === "model_output")
+    .flatMap((step) => step.content ?? []);
+}
+
 function errorMessage(body: InteractionBody, status: number): string {
+  const failed = (body.errors ?? [])
+    .map((item) => item?.message)
+    .filter(Boolean)
+    .join(" ");
+  if (failed) return failed.slice(0, 400);
   if (typeof body.error === "string" && body.error.trim()) return body.error;
   if (body.error && typeof body.error === "object" && body.error.message) {
     return body.error.message;
   }
-  const text = (body.steps ?? [])
-    .flatMap((step) => step.content ?? [])
+  const text = modelOutput(body)
     .filter((block) => block.type === "text" && block.text)
     .map((block) => block.text)
     .join(" ")
@@ -178,34 +211,11 @@ function errorMessage(body: InteractionBody, status: number): string {
   return `Nano Banana request failed (${status}${body.status ? `, ${body.status}` : ""})`;
 }
 
-function imageBlock(block: ContentBlock | undefined): ContentBlock | null {
-  if (block?.type === "image" && (block.data || block.uri)) return block;
-  return null;
-}
-
-/**
- * The generated image only. A completed GET includes the user_input photos,
- * and the before photo is the last of those. Taking the last image in the
- * payload saves that before photo into the after slot.
- */
 function modelOutputImage(body: InteractionBody): ContentBlock | null {
-  const direct = imageBlock(
-    (body as InteractionBody & { output_image?: ContentBlock }).output_image
-  );
-  if (direct) return direct;
-
-  const steps = body.steps ?? [];
-  const typed = steps.some(
-    (step) => step.type === "model_output" || step.type === "user_input"
-  );
-  for (let i = steps.length - 1; i >= 0; i -= 1) {
-    const step = steps[i];
-    if (typed && step.type !== "model_output") continue;
-    const content = step.content ?? [];
-    for (let j = content.length - 1; j >= 0; j -= 1) {
-      const block = imageBlock(content[j]);
-      if (block) return block;
-    }
+  const blocks = modelOutput(body);
+  for (let i = blocks.length - 1; i >= 0; i -= 1) {
+    const block = blocks[i];
+    if (block.type === "image" && (block.data || block.uri)) return block;
   }
   return null;
 }
@@ -271,45 +281,47 @@ async function waitForImage(initial: InteractionBody): Promise<Uint8Array> {
   return imageBytes(image);
 }
 
-function imageInput(
-  bytes: Uint8Array,
-  mime: string,
-  role?: "base_image"
-): ContentBlock {
+function imageInput(bytes: Uint8Array, mime: string): ContentBlock {
   return {
     type: "image",
     mime_type: mime,
     data: bytesToBase64(bytes),
-    ...(role
-      ? { annotations: [{ type: "image_metadata", reference_type: role }] }
-      : {}),
   };
 }
 
 /**
- * Regenerate one side. `beforeBytes` is the pose reference.
- * The after call also needs `afterBytes`.
+ * Regenerate one photo on black.
+ *
+ * - `before`: the photo keeps its own pose.
+ * - `after`: the photo is re-posed to `poseGuidePng`, a line drawing made
+ *   from the regenerated before image (`buildPoseGuidePng`). Never pass the
+ *   before photo itself here: the model copies it.
  */
-export async function regenerateCardPhoto(params: {
-  side: "before" | "after";
-  aspectRatio: string;
-  beforeBytes: Uint8Array;
-  beforeMime: string;
-  afterBytes?: Uint8Array;
-  afterMime?: string;
-}): Promise<Uint8Array> {
+export async function regenerateCardPhoto(
+  params:
+    | {
+        side: "before";
+        aspectRatio: string;
+        photoBytes: Uint8Array;
+        photoMime: string;
+      }
+    | {
+        side: "after";
+        aspectRatio: string;
+        photoBytes: Uint8Array;
+        photoMime: string;
+        poseGuidePng: Uint8Array;
+      }
+): Promise<Uint8Array> {
   const input: ContentBlock[] = [];
   if (params.side === "before") {
     input.push({ type: "text", text: BEFORE_PROMPT });
-    input.push(imageInput(params.beforeBytes, params.beforeMime));
+    input.push(imageInput(params.photoBytes, params.photoMime));
   } else {
-    if (!params.afterBytes || !params.afterMime) {
-      throw new Error("After regeneration needs the after photo");
-    }
-    // Image 1 is the after photo and is the one to edit. Image 2 is the
-    // angle guide. Text comes last so those numbers match the image order.
-    input.push(imageInput(params.afterBytes, params.afterMime, "base_image"));
-    input.push(imageInput(params.beforeBytes, params.beforeMime));
+    // Images first, then the prompt, so "Image 1" and "Image 2" match the
+    // order sent.
+    input.push(imageInput(params.photoBytes, params.photoMime));
+    input.push(imageInput(params.poseGuidePng, "image/png"));
     input.push({ type: "text", text: AFTER_PROMPT });
   }
 

@@ -4,8 +4,9 @@
  *
  * Chip title/thumb come from the order card’s catalog fields (enforced when the
  * order enters To do). Each pair is regenerated with Nano Banana 3 (one photo
- * per hop: black background, before photo’s angle), then one hop stitches it
- * and one hop gallery-publishes it (+ required thumbs). Hops ping-pong between
+ * per hop: black background, before photo’s angle; a pose-guide hop sits
+ * between the two), then one hop stitches it and one hop gallery-publishes it
+ * (+ required thumbs). Hops ping-pong between
  * this function and `discord-clamperl-hop` so a spent isolate never handles
  * the next heavy step. The final hop posts Discord attachments and deletes
  * scratch files. Wooper uploads are left as-is.
@@ -31,6 +32,7 @@ import {
   stitchCarouselPairPng,
   type CarouselOverlay,
 } from "../_shared/instaCarousel.ts";
+import { buildPoseGuidePng } from "../_shared/cardPoseGuide.ts";
 import {
   geminiApiKey,
   imageMime,
@@ -101,6 +103,8 @@ type ClamperlPair = {
   /** Nano Banana output. Stitch and gallery use these, not the wooper originals. */
   alignedBefore?: string;
   alignedAfter?: string;
+  /** Line drawing of `alignedBefore`: the only thing the after call sees of the before card. */
+  poseGuide?: string;
   /** Output aspect sniffed from this pair's before photo. Shared by both sides. */
   aspectRatio?: string;
 };
@@ -127,8 +131,8 @@ type ClamperlJob = {
   pairs: ClamperlPair[];
   /** Index into `pairs` for the next Nano Banana photo. */
   alignNext: number;
-  /** Which side of `pairs[alignNext]` the next hop regenerates. */
-  alignSide: "before" | "after";
+  /** Next step for `pairs[alignNext]`: before photo, its pose guide, then after photo. */
+  alignSide: "before" | "guide" | "after";
   /** Index into `pairs` for the next hop to stitch. */
   next: number;
   /**
@@ -226,6 +230,7 @@ function scratchPaths(job: ClamperlJob): string[] {
   for (const pair of job.pairs) {
     if (pair.alignedBefore) paths.push(pair.alignedBefore);
     if (pair.alignedAfter) paths.push(pair.alignedAfter);
+    if (pair.poseGuide) paths.push(pair.poseGuide);
   }
   return paths;
 }
@@ -425,8 +430,8 @@ function sleep(ms: number): Promise<void> {
 /** Hand the job to the next hop request. Resolves once that request has accepted (202). */
 async function dispatchHop(job: ClamperlJob): Promise<void> {
   job.hops += 1;
-  // Two Nano Banana hops + stitch + gallery per pair, plus finalize slack.
-  if (job.hops > job.pairs.length * 4 + 5) {
+  // Two Nano Banana hops + pose guide + stitch + gallery per pair, plus finalize slack.
+  if (job.hops > job.pairs.length * 5 + 5) {
     throw new Error(`hop loop guard tripped (${job.hops} hops)`);
   }
   const body = JSON.stringify(job);
@@ -498,7 +503,9 @@ export async function handleClamperlHop(
     typeof job.alignNext !== "number" ||
     job.alignNext < 0 ||
     job.alignNext > job.pairs.length ||
-    (job.alignSide !== "before" && job.alignSide !== "after") ||
+    (job.alignSide !== "before" &&
+      job.alignSide !== "guide" &&
+      job.alignSide !== "after") ||
     typeof job.next !== "number" ||
     job.next < 0 ||
     job.next > job.pairs.length ||
@@ -543,9 +550,31 @@ async function buildOverlay(job: ClamperlJob): Promise<CarouselOverlay> {
   return overlay;
 }
 
+async function storeScratchPng(
+  job: ClamperlJob,
+  supabase: SupabaseClient,
+  filename: string,
+  png: Uint8Array
+): Promise<string> {
+  const path =
+    `clamperl/${job.orderDisplayId}/card${job.cardIndex}/${job.jobId}/${filename}`;
+  const { error: uploadError } = await supabase.storage
+    .from(BUCKET)
+    .upload(path, png, { contentType: "image/png", upsert: true });
+  if (uploadError) {
+    throw new Error(`Failed to store ${filename}: ${uploadError.message}`);
+  }
+  return path;
+}
+
 /**
- * One Nano Banana call. Before keeps its own angle. After is matched to that
- * before photo. Advances `alignSide`, then `alignNext`.
+ * One step for `pairs[alignNext]`, in order:
+ * 1. `before`: Nano Banana redraws the before photo on black, at its own angle.
+ * 2. `guide`: a line drawing is made from that result. It has its own hop
+ *    because decoding a 2K PNG is the CPU-heavy part.
+ * 3. `after`: Nano Banana redraws the after photo on black, posed to the
+ *    guide. It is never given the before photo: the model copies it.
+ * Advances `alignSide`, then `alignNext`.
  */
 async function alignNextPhoto(
   job: ClamperlJob,
@@ -560,46 +589,60 @@ async function alignNextPhoto(
     `${orderLabel(job.orderDisplayId)} · card ${job.cardIndex} · Nano Banana pair **${pairNum}/${job.pairs.length}** · ${side}`
   );
 
-  const beforeBytes = await downloadStorageBytes(supabase, pair.before);
-  const aspectRatio = pair.aspectRatio || outputAspectRatio(beforeBytes);
-  pair.aspectRatio = aspectRatio;
-
-  let png: Uint8Array;
   if (side === "before") {
-    png = await regenerateCardPhoto({
+    const photoBytes = await downloadStorageBytes(supabase, pair.before);
+    pair.aspectRatio = outputAspectRatio(photoBytes);
+    const png = await regenerateCardPhoto({
       side: "before",
-      aspectRatio,
-      beforeBytes,
-      beforeMime: imageMime(beforeBytes),
+      aspectRatio: pair.aspectRatio,
+      photoBytes,
+      photoMime: imageMime(photoBytes),
     });
-  } else {
-    const afterBytes = await downloadStorageBytes(supabase, pair.after);
-    png = await regenerateCardPhoto({
-      side: "after",
-      aspectRatio,
-      beforeBytes,
-      beforeMime: imageMime(beforeBytes),
-      afterBytes,
-      afterMime: imageMime(afterBytes),
-    });
+    pair.alignedBefore = await storeScratchPng(
+      job,
+      supabase,
+      `aligned-before-${pairNum}.png`,
+      png
+    );
+    job.alignSide = "guide";
+    return;
   }
 
-  const filename = `aligned-${side}-${pairNum}.png`;
-  const path =
-    `clamperl/${job.orderDisplayId}/card${job.cardIndex}/${job.jobId}/${filename}`;
-  const { error: uploadError } = await supabase.storage
-    .from(BUCKET)
-    .upload(path, png, { contentType: "image/png", upsert: true });
-  if (uploadError) {
-    throw new Error(`Failed to store ${filename}: ${uploadError.message}`);
-  }
-
-  if (side === "before") {
-    pair.alignedBefore = path;
+  if (side === "guide") {
+    if (!pair.alignedBefore) {
+      throw new Error("Nano Banana before output is missing for this pair");
+    }
+    const beforePng = await downloadStorageBytes(supabase, pair.alignedBefore);
+    pair.poseGuide = await storeScratchPng(
+      job,
+      supabase,
+      `pose-guide-${pairNum}.png`,
+      await buildPoseGuidePng(beforePng)
+    );
     job.alignSide = "after";
     return;
   }
-  pair.alignedAfter = path;
+
+  if (!pair.poseGuide || !pair.aspectRatio) {
+    throw new Error("Pose guide is missing for this pair");
+  }
+  const [photoBytes, poseGuidePng] = await Promise.all([
+    downloadStorageBytes(supabase, pair.after),
+    downloadStorageBytes(supabase, pair.poseGuide),
+  ]);
+  const png = await regenerateCardPhoto({
+    side: "after",
+    aspectRatio: pair.aspectRatio,
+    photoBytes,
+    photoMime: imageMime(photoBytes),
+    poseGuidePng,
+  });
+  pair.alignedAfter = await storeScratchPng(
+    job,
+    supabase,
+    `aligned-after-${pairNum}.png`,
+    png
+  );
   job.alignSide = "before";
   job.alignNext = index + 1;
 }
