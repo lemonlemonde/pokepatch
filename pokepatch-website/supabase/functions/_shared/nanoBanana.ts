@@ -2,9 +2,11 @@
  * Nano Banana 3 (Gemini Interactions API) edits for clamperl.
  *
  * One photo per call. The before photo is regenerated on black at its own
- * angle. The after photo is regenerated on black using the before photo only
- * for angle, rotation, zoom, and placement. In both, the card's condition and
- * lighting must stay exactly as they are in that photo's own source.
+ * angle. The after photo is the image being edited (tagged base_image);
+ * the before photo is only a camera-angle guide. If neither image is tagged,
+ * Nano Banana picks which photo to redraw and copies the before photo into
+ * both carousel slots. Condition and lighting stay as they are in the photo
+ * being edited.
  */
 
 import { headerImageSize } from "./instaCarousel.ts";
@@ -49,13 +51,13 @@ const BEFORE_PROMPT = [
 ].join(" ");
 
 const AFTER_PROMPT = [
-  "Image 1 is the after photo of one Pokémon card. Image 2 is the before photo of the same card. Regenerate Image 1 as a single photo.",
-  "Only two things change from Image 1: the card’s orientation and the background. Everything else stays exactly as it is in Image 1.",
-  "Orientation: give the card the same angle, rotation, zoom, and placement as the card in Image 2. That is the only thing Image 2 is used for.",
-  "Background: everything outside the card becomes pure #000000, with no table, shadow, gradient, or floor.",
+  "Image 1 is the after photo. Edit Image 1 only. Image 2 is not the photo to redraw.",
+  "Image 2 is only a camera guide: copy its angle, rotation, zoom, and placement onto the card in Image 1. Copy nothing else from Image 2.",
+  "The output must show Image 1’s card, not Image 2’s card. A result that looks like Image 2 is wrong.",
+  "Change only two things on Image 1: put that same card at Image 2’s angle, rotation, zoom, and placement, and make everything outside the card pure #000000, with no table, shadow, gradient, or floor.",
   "The lighting stays exactly as it is in Image 1: the same exposure, colour, white balance, glare, and reflections. Do not take lighting or colour from Image 2.",
   `The card’s actual condition must match Image 1 exactly: ${CONDITION_DETAILS}.`,
-  "Do not copy any damage, wear, or surface detail from Image 2 onto the card.",
+  "Do not copy any damage, wear, artwork, or surface detail from Image 2 onto the card.",
   NO_RETOUCH,
 ].join(" ");
 
@@ -65,6 +67,7 @@ type ContentBlock = {
   data?: string;
   uri?: string;
   mime_type?: string;
+  annotations?: { type: string; reference_type: string }[];
 };
 
 type InteractionStep = {
@@ -175,13 +178,33 @@ function errorMessage(body: InteractionBody, status: number): string {
   return `Nano Banana request failed (${status}${body.status ? `, ${body.status}` : ""})`;
 }
 
-function lastImage(body: InteractionBody): ContentBlock | null {
+function imageBlock(block: ContentBlock | undefined): ContentBlock | null {
+  if (block?.type === "image" && (block.data || block.uri)) return block;
+  return null;
+}
+
+/**
+ * The generated image only. A completed GET includes the user_input photos,
+ * and the before photo is the last of those. Taking the last image in the
+ * payload saves that before photo into the after slot.
+ */
+function modelOutputImage(body: InteractionBody): ContentBlock | null {
+  const direct = imageBlock(
+    (body as InteractionBody & { output_image?: ContentBlock }).output_image
+  );
+  if (direct) return direct;
+
   const steps = body.steps ?? [];
+  const typed = steps.some(
+    (step) => step.type === "model_output" || step.type === "user_input"
+  );
   for (let i = steps.length - 1; i >= 0; i -= 1) {
-    const content = steps[i].content ?? [];
+    const step = steps[i];
+    if (typed && step.type !== "model_output") continue;
+    const content = step.content ?? [];
     for (let j = content.length - 1; j >= 0; j -= 1) {
-      const block = content[j];
-      if (block.type === "image" && (block.data || block.uri)) return block;
+      const block = imageBlock(content[j]);
+      if (block) return block;
     }
   }
   return null;
@@ -241,16 +264,25 @@ async function waitForImage(initial: InteractionBody): Promise<Uint8Array> {
   if (body.status && body.status !== "completed" && body.status !== "incomplete") {
     throw new Error(errorMessage(body, 200));
   }
-  const image = lastImage(body);
-  if (!image) throw new Error(errorMessage(body, 200));
+  const image = modelOutputImage(body);
+  if (!image) {
+    throw new Error("Nano Banana finished without a generated image");
+  }
   return imageBytes(image);
 }
 
-function imageInput(bytes: Uint8Array, mime: string): ContentBlock {
+function imageInput(
+  bytes: Uint8Array,
+  mime: string,
+  role?: "base_image"
+): ContentBlock {
   return {
     type: "image",
     mime_type: mime,
     data: bytesToBase64(bytes),
+    ...(role
+      ? { annotations: [{ type: "image_metadata", reference_type: role }] }
+      : {}),
   };
 }
 
@@ -266,20 +298,19 @@ export async function regenerateCardPhoto(params: {
   afterBytes?: Uint8Array;
   afterMime?: string;
 }): Promise<Uint8Array> {
-  const input: ContentBlock[] = [
-    {
-      type: "text",
-      text: params.side === "before" ? BEFORE_PROMPT : AFTER_PROMPT,
-    },
-  ];
+  const input: ContentBlock[] = [];
   if (params.side === "before") {
+    input.push({ type: "text", text: BEFORE_PROMPT });
     input.push(imageInput(params.beforeBytes, params.beforeMime));
   } else {
     if (!params.afterBytes || !params.afterMime) {
       throw new Error("After regeneration needs the after photo");
     }
-    input.push(imageInput(params.afterBytes, params.afterMime));
+    // Image 1 is the after photo and is the one to edit. Image 2 is the
+    // angle guide. Text comes last so those numbers match the image order.
+    input.push(imageInput(params.afterBytes, params.afterMime, "base_image"));
     input.push(imageInput(params.beforeBytes, params.beforeMime));
+    input.push({ type: "text", text: AFTER_PROMPT });
   }
 
   const created = await geminiFetch(ENDPOINT, {
