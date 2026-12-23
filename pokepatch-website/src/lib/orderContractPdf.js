@@ -44,11 +44,12 @@ export const AGREEMENT_PARAS = [
   "Customer agrees to pay PokéPatch the Restoration Fee listed for each card for the restoration services described or agreed upon. Restoration Fees are separate from the Near Mint Raw Market Values.",
   "The Restoration Fee listed for each card is based on the information available at the time of this Agreement. After PokéPatch takes a closer look at the card(s), prices, including the Restoration Fee, are subject to change. PokéPatch will communicate to Customer any additional charges that should be added or any charges that should be removed.",
   "Customer provides the card(s) to PokéPatch for restoration. Customer retains ownership of the card(s) while they are in PokéPatch's possession, except as stated below for unpaid completed cards.",
-  "Before restoration, PokéPatch will photograph each card and upload those photographs to Customer's order on the PokéPatch website (the \"Before Photos\"), where Customer can access them. The Before Photos are taken by PokéPatch. They are the record of each card's condition when received and will be used to determine whether damage occurred while in PokéPatch's possession. PokéPatch will also photograph each card after restoration and before returning it to Customer.",
-  "Each card is covered and insured under this Agreement only from the condition shown in its Before Photos. Coverage is determined solely from the Before Photos taken by PokéPatch and uploaded to Customer's order on the PokéPatch website. Photographs taken by Customer or anyone else, including photographs Customer submitted when requesting a quote, do not establish a card's condition for coverage. Any damage, wear, or defect shown in the Before Photos, or existing on the card before the Before Photos were taken, is not covered, and PokéPatch is not responsible for it.",
+  "Before restoration, PokéPatch will photograph each card and upload those photographs to Customer's order on the PokéPatch website, where Customer can access them (the \"Before Photos\"). The Before Photos document each card's condition when PokéPatch received it. PokéPatch will also photograph each card after restoration and before returning it to Customer.",
+  "Each card is covered and insured under this Agreement based only on its condition as shown in its Before Photos. The Before Photos, taken by PokéPatch and uploaded to Customer's order on the PokéPatch website, are the only photographs used to establish a card's condition for coverage and to determine whether a card was damaged while in PokéPatch's possession. Photographs from any other source, including photographs taken by Customer or submitted when requesting a quote, will not be used for that purpose.",
+  "Any damage, wear, or defect that is shown in the Before Photos, or that otherwise existed before PokéPatch received the card, is pre-existing. Pre-existing damage is not covered and is not PokéPatch's responsibility.",
   "PokéPatch will use reasonable care when handling and restoring the card(s).",
   "If a card is lost, stolen, misplaced, destroyed, or otherwise cannot be returned to Customer, PokéPatch will pay Customer the Near Mint Raw Market Value as stated in this contract.",
-  "If PokéPatch damages a card so that its condition is materially worse than shown in the Before Photos, Customer may choose either:",
+  "If PokéPatch damages a card so that its condition is materially worse than the condition shown in its Before Photos, Customer may choose either:",
 ];
 
 export const AGREEMENT_DAMAGE_CHOICES = [
@@ -85,7 +86,7 @@ export const RESULTS_AND_ALTERATION_PARAS = [
 
 export const ACKNOWLEDGMENT_PARAS = [
   "By signing below, Customer confirms that the card information is accurate, each card has been photographed before restoration, and all Restoration Fees and Near Mint Raw Market Values have been reviewed and mutually accepted.",
-  "Customer understands that each card is covered and insured only from the condition shown in the Before Photos taken by PokéPatch and uploaded to Customer's order on the PokéPatch website, and that no other photographs determine coverage.",
+  "Customer understands and agrees that each card is covered and insured based only on its condition as shown in the Before Photos taken by PokéPatch and uploaded to Customer's order on the PokéPatch website, and that no other photographs will be used to determine coverage.",
   "Customer confirms that they have read and understood this Agreement and agree to all of its terms.",
 ];
 
