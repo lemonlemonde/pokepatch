@@ -11,6 +11,7 @@ import {
   DAMAGES,
   ORDER_CONTRACTS_BUCKET,
   POKEPATCH_REPRESENTATIVE_NAME,
+  PRICE_CHANGE_PARAS,
   RESULTS_AND_ALTERATION_PARAS,
   UNPAID_COMPLETED_CARDS_PARAS,
   buildOrderContractPdf,
@@ -151,6 +152,13 @@ function AgreementBody({ payload }) {
           ))}
         </ul>
         <Paragraphs items={AGREEMENT_TAIL} prefix="agreement-tail" />
+      </section>
+
+      <section className="space-y-2.5">
+        <h3 className={SECTION_TITLE_CLS}>
+          Additional damage &amp; price changes
+        </h3>
+        <Paragraphs items={PRICE_CHANGE_PARAS} prefix="price-change" />
       </section>
 
       <section className="space-y-2.5">

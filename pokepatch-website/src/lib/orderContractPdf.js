@@ -42,7 +42,7 @@ export const CONTRACT_AGREEMENT_INTRO =
 
 export const AGREEMENT_PARAS = [
   "Customer agrees to pay PokéPatch the Restoration Fee listed for each card for the restoration services described or agreed upon. Restoration Fees are separate from the Near Mint Raw Market Values.",
-  "The Restoration Fee listed for each card is based on the information available at the time of this Agreement. After PokéPatch takes a closer look at the card(s), prices, including the Restoration Fee, are subject to change. PokéPatch will communicate to Customer any additional charges that should be added or any charges that should be removed.",
+  "The Restoration Fee listed for each card is based on the information available at the time of this Agreement and is subject to change as described under \"Additional Damage & Price Changes\" below.",
   "Customer provides the card(s) to PokéPatch for restoration. Customer retains ownership of the card(s) while they are in PokéPatch's possession, except as stated below for unpaid completed cards.",
   "Before restoration, PokéPatch will photograph each card and upload those photographs to Customer's order on the PokéPatch website, where Customer can access them (the \"Before Photos\"). The Before Photos document each card's condition when PokéPatch received it. PokéPatch will also photograph each card after restoration and before returning it to Customer.",
   "Each card is covered and insured under this Agreement based only on its condition as shown in its Before Photos. The Before Photos, taken by PokéPatch and uploaded to Customer's order on the PokéPatch website, are the only photographs used to establish a card's condition for coverage and to determine whether a card was damaged while in PokéPatch's possession. Photographs from any other source, including photographs taken by Customer or submitted when requesting a quote, will not be used for that purpose.",
@@ -70,6 +70,13 @@ export const DAMAGES = [
 export const AGREEMENT_TAIL = [
   "The Near Mint Raw Market Value is the mutually agreed market value of each card in raw Near Mint condition at the time this Agreement is signed. The parties may use recent eBay sold listings or another mutually agreed source to determine this amount. Once agreed upon and entered above, the Near Mint Raw Market Value will control regardless of future changes in market value.",
   "Once a card has been handed directly back to Customer, PokéPatch's responsibility and coverage for that card under this Agreement ends. After a card has been returned to Customer, it is no longer covered or insured by PokéPatch.",
+];
+
+export const PRICE_CHANGE_PARAS = [
+  "If PokéPatch finds additional damage after taking a closer look at a card or once restoration begins, the Restoration Fee for that card is subject to change.",
+  "Before performing any additional restoration or adding any additional charge, PokéPatch will message Customer to describe the additional damage and the additional charge. PokéPatch will perform the additional restoration and add the additional charge only if Customer approves.",
+  "If Customer approves, the additional charge becomes part of the Restoration Fee for that card. If Customer does not approve, PokéPatch will not perform the additional restoration or add the additional charge.",
+  "PokéPatch will also tell Customer if any charge should be removed.",
 ];
 
 export const UNPAID_COMPLETED_CARDS_PARAS = [
@@ -887,6 +894,11 @@ export async function buildOrderContractPdf(payload, options = {}) {
     drawWrappedParagraph(ctx, item, { bullet: true, indent: 10 });
   }
   for (const para of AGREEMENT_TAIL) {
+    drawWrappedParagraph(ctx, para);
+  }
+
+  drawSectionTitle(ctx, "ADDITIONAL DAMAGE & PRICE CHANGES");
+  for (const para of PRICE_CHANGE_PARAS) {
     drawWrappedParagraph(ctx, para);
   }
 
